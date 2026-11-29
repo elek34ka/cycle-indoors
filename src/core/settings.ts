@@ -36,7 +36,12 @@ export interface Settings {
   powerZoneBounds: number[] | null;
   /** the rider's heart-rate zones: upper bounds of Z1–Z4 as fractions of max HR; null is the formula */
   hrZoneBounds: number[] | null;
+  /** System follows the OS; the 3D window and saved images stay dark either way */
+  theme: ThemeChoice;
 }
+
+export type ThemeChoice = 'system' | 'light' | 'dark';
+const THEMES: readonly ThemeChoice[] = ['system', 'light', 'dark'];
 
 const DEFAULTS: Settings = {
   ftp: 220,
@@ -59,6 +64,7 @@ const DEFAULTS: Settings = {
   libraryFilters: NO_FILTERS,
   powerZoneBounds: null,
   hrZoneBounds: null,
+  theme: 'dark',
 };
 
 const KEY = 'cycle-indoors.settings.v1';
@@ -80,6 +86,8 @@ export const DEVICE_SETTINGS = [
   'libraryFilters',
   // Strava is connected per browser, so whether to upload to it is too.
   'stravaAutoUpload',
+  // a garage TV and a laptop in a bright room want different looks
+  'theme',
 ] as const satisfies readonly (keyof Settings)[];
 
 type DeviceKey = (typeof DEVICE_SETTINGS)[number];
@@ -120,6 +128,7 @@ export function restoreSettings(saved: Partial<Settings>): Settings {
     // zones that break the rules (a corrupt save or backup) fall back to the formula
     powerZoneBounds: boundsProblem('power', value.powerZoneBounds) ? null : [...value.powerZoneBounds!],
     hrZoneBounds: boundsProblem('hr', value.hrZoneBounds) ? null : [...value.hrZoneBounds!],
+    theme: THEMES.includes(value.theme) ? value.theme : 'dark',
   };
 }
 

@@ -5,6 +5,8 @@ import { peakRatio, targetRatioAt, type Segment, type Workout } from '../workout
 import { wattsText } from '../workout/targets';
 import type { SessionSnapshot } from '../session/session';
 import type { Sample } from '../session/metrics';
+import { currentTheme, themeEvents } from '../core/theme';
+import { DARK_GRAPH, graphPalette, type GraphPalette } from './graph-palette';
 
 const PADDING = { top: 16, right: 66, bottom: 26, left: 54 };
 /** Free-ride window when no workout is loaded, in seconds. */
@@ -77,6 +79,8 @@ export interface GraphView {
   hover?: Hover;
   /** paint this colour first instead of clearing to transparent (for an image) */
   background?: string;
+  /** the chart colours; dark when absent, as the saved images are */
+  palette?: Readonly<GraphPalette>;
 }
 
 /** The downsampled trace, kept between frames by whoever owns the canvas. */
@@ -182,6 +186,7 @@ export function drawWorkoutGraph(
   const xOf = (t: number) => p.x + ((t - from) / span) * p.w;
   const yOf = (ratio: number) => p.y + p.h - (Math.max(0, ratio) / ceiling) * p.h;
 
+  const c = view.palette ?? DARK_GRAPH;
   paintBackground(ctx, size, view.background);
 
   // --- grid -------------------------------------------------------------
@@ -189,13 +194,13 @@ export function drawWorkoutGraph(
   ctx.textBaseline = 'middle';
   for (let ratio = 0.5; ratio < ceiling; ratio += 0.5) {
     const y = yOf(ratio);
-    ctx.strokeStyle = ratio === 1 ? 'rgba(240,195,60,0.35)' : 'rgba(255,255,255,0.07)';
+    ctx.strokeStyle = ratio === 1 ? c.ftpLine : c.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(p.x, y + 0.5);
     ctx.lineTo(p.x + p.w, y + 0.5);
     ctx.stroke();
-    ctx.fillStyle = ratio === 1 ? 'rgba(240,195,60,0.8)' : 'rgba(255,255,255,0.32)';
+    ctx.fillStyle = ratio === 1 ? c.ftpLabel : c.gridLabel;
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(ratio * ftp)}`, p.x - 8, y);
   }
@@ -203,10 +208,10 @@ export function drawWorkoutGraph(
   // time ticks every 5 or 10 minutes depending on length
   const tickStep = span > 10800 ? 1800 : span > 3600 ? 600 : span > 1200 ? 300 : 60;
   ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.fillStyle = c.tickLabel;
   for (let t = Math.ceil(from / tickStep) * tickStep; t <= to; t += tickStep) {
     const x = xOf(t);
-    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    ctx.strokeStyle = c.tick;
     ctx.beginPath();
     ctx.moveTo(x + 0.5, p.y);
     ctx.lineTo(x + 0.5, p.y + p.h);
@@ -225,7 +230,7 @@ export function drawWorkoutGraph(
   // --- where the workout ended ------------------------------------------
   if (workout && view.elapsed > workout.duration) {
     const x = xOf(workout.duration);
-    ctx.strokeStyle = 'rgba(63,192,122,0.6)';
+    ctx.strokeStyle = c.doneLine;
     ctx.setLineDash([3, 3]);
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -233,7 +238,7 @@ export function drawWorkoutGraph(
     ctx.lineTo(x, p.y + p.h);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(63,192,122,0.85)';
+    ctx.fillStyle = c.doneLabel;
     ctx.textAlign = 'left';
     ctx.font = '12px ui-monospace, Menlo, monospace';
     ctx.fillText('workout done', x + 4, p.y + 10);
@@ -242,13 +247,13 @@ export function drawWorkoutGraph(
   // --- progress cursor --------------------------------------------------
   if (view.live?.cursor) {
     const x = Math.min(p.x + p.w, xOf(view.elapsed));
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.strokeStyle = c.cursor;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(x, p.y);
     ctx.lineTo(x, p.y + p.h);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillStyle = c.cursorDot;
     ctx.beginPath();
     ctx.arc(x, p.y, 3.5, 0, Math.PI * 2);
     ctx.fill();
@@ -257,7 +262,7 @@ export function drawWorkoutGraph(
   // --- target readout on the right --------------------------------------
   if (view.live && view.live.targetPower > 0) {
     const y = yOf(view.live.targetPower / Math.max(1, ftp));
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.strokeStyle = c.targetLine;
     ctx.setLineDash([4, 4]);
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -265,7 +270,7 @@ export function drawWorkoutGraph(
     ctx.lineTo(p.x + p.w + 4, y);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillStyle = c.targetLabel;
     ctx.textAlign = 'left';
     ctx.fillText(`${view.live.targetPower} W`, p.x + p.w + 8, y);
   }
@@ -297,6 +302,7 @@ function drawSegment(
   const w = Math.max(1, x1 - x0);
   const isCurrent = seg.index === view.live?.segmentIndex;
   const done = view.elapsed >= seg.start + seg.duration;
+  const c = view.palette ?? DARK_GRAPH;
 
   if (seg.powerStart === undefined) {
     // free ride: a flat hatched band, so it reads as "no target"
@@ -305,9 +311,9 @@ function drawSegment(
     ctx.beginPath();
     ctx.rect(x0, y, w, p.y + p.h - y);
     ctx.clip();
-    ctx.fillStyle = 'rgba(120,134,148,0.18)';
+    ctx.fillStyle = c.freeFill;
     ctx.fillRect(x0, y, w, p.y + p.h - y);
-    ctx.strokeStyle = 'rgba(160,174,188,0.3)';
+    ctx.strokeStyle = c.freeHatch;
     ctx.lineWidth = 1;
     // One path for all the hatch lines: they never cross, so one stroke draws
     // exactly what a stroke per line did.
@@ -318,7 +324,7 @@ function drawSegment(
     }
     ctx.stroke();
     ctx.restore();
-    ctx.strokeStyle = isCurrent ? 'rgba(255,255,255,0.8)' : 'rgba(160,174,188,0.45)';
+    ctx.strokeStyle = isCurrent ? c.currentFreeEdge : c.freeEdge;
     ctx.lineWidth = isCurrent ? 2 : 1;
     ctx.strokeRect(x0 + 0.5, y + 0.5, w - 1, p.y + p.h - y - 1);
     return;
@@ -341,7 +347,7 @@ function drawSegment(
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  ctx.strokeStyle = isCurrent ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.35)';
+  ctx.strokeStyle = isCurrent ? c.currentEdge : c.blockEdge;
   ctx.lineWidth = isCurrent ? 2 : 1;
   ctx.stroke();
 
@@ -410,7 +416,7 @@ function drawTrace(
     const y = yOf(pt.power / Math.max(1, ftp));
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   });
-  ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+  ctx.strokeStyle = (view.palette ?? DARK_GRAPH).powerTrace;
   ctx.lineWidth = 1.4;
   ctx.stroke();
 
@@ -425,7 +431,7 @@ function drawTrace(
       const y = p.y + p.h - Math.max(0, Math.min(1, norm)) * p.h;
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     });
-    ctx.strokeStyle = 'rgba(228,86,60,0.8)';
+    ctx.strokeStyle = (view.palette ?? DARK_GRAPH).hrTrace;
     ctx.lineWidth = 1.2;
     ctx.stroke();
   }
@@ -455,8 +461,9 @@ function drawHover(
   const t = timeAtX(hover.x, p, view.domain);
   if (t === undefined) return;
   const x = xOf(t);
+  const c = view.palette ?? DARK_GRAPH;
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.strokeStyle = c.hoverLine;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x, p.y);
@@ -472,13 +479,13 @@ function drawHover(
   const bx = Math.min(p.x + p.w - width, Math.max(p.x, x + 10));
   const by = Math.max(p.y, Math.min(p.y + p.h - height, yOf(1) - height / 2));
 
-  ctx.fillStyle = 'rgba(12,16,22,0.92)';
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillStyle = c.tooltipFill;
+  ctx.strokeStyle = c.tooltipBorder;
   ctx.beginPath();
   ctx.roundRect(bx, by, width, height, 5);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = 'rgba(236,241,247,0.95)';
+  ctx.fillStyle = c.tooltipText;
   ctx.textAlign = 'left';
   lines.forEach((line, i) => ctx.fillText(line, bx + 8, by + 15 + i * 17));
 }
@@ -506,6 +513,10 @@ export class ProfileGraph {
   private drawnKey: string | undefined;
   /** false while the screen it is on is not shown: it then paints nothing */
   private active = true;
+  /** A theme switch repaints at once, for a graph no frame will tick (the summary). */
+  private readonly offTheme = themeEvents.on('change', () => {
+    if (this.lastSnapshot) this.render(this.lastSnapshot);
+  });
 
   constructor(private canvas: HTMLCanvasElement, options: ProfileGraphOptions = {}) {
     const ctx = canvas.getContext('2d');
@@ -551,6 +562,7 @@ export class ProfileGraph {
   /** Stop following the canvas's size; for a graph whose canvas is being thrown away. */
   dispose(): void {
     this.observer.disconnect();
+    this.offTheme();
   }
 
   private resize(): void {
@@ -590,6 +602,7 @@ export class ProfileGraph {
         },
       }),
       ...(this.hover ? { hover: this.hover } : {}),
+      palette: graphPalette(currentTheme()),
     };
   }
 
@@ -611,6 +624,7 @@ export class ProfileGraph {
       live ? `${live.segmentIndex},${live.targetPower},${live.cursor}` : '',
       snapshot.workoutComplete,
       view.hover ? `${view.hover.x},${view.hover.y}` : '',
+      currentTheme(),
     ].join('|');
   }
 

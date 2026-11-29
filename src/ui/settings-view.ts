@@ -1,4 +1,4 @@
-import { settings, type Settings } from '../core/settings';
+import { settings, type Settings, type ThemeChoice } from '../core/settings';
 import { versionLabel } from '../core/version';
 import { el, qs, toast } from './dom';
 import { buildZoneEditor } from './zone-editor';
@@ -27,6 +27,42 @@ const TOGGLES: ToggleSpec[] = [
     hint: 'Off by default. Offers 3D view on Library routes. Turning it off closes an open 3D view.',
   },
 ];
+
+const THEMES: { value: ThemeChoice; label: string }[] = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+];
+
+/** System, Light and Dark as one segmented control, kept in step with the
+ *  setting (so "Reset to defaults" shows Dark again). */
+function buildThemeField(): HTMLElement {
+  const group = el('div', { class: 'toggle', attrs: { role: 'group', 'aria-label': 'Theme' } });
+  const buttons = THEMES.map(({ value, label }) => {
+    const button = el('button', {
+      type: 'button',
+      text: label,
+      dataset: { theme: value },
+      on: { click: () => { if (settings.current.theme !== value) settings.patch({ theme: value }); } },
+    });
+    group.append(button);
+    return button;
+  });
+  const show = () => {
+    for (const button of buttons) {
+      const on = button.dataset.theme === settings.current.theme;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-pressed', String(on));
+    }
+  };
+  show();
+  settings.on('change', show);
+  return el('div', { class: 'field theme-field' }, [
+    el('label', { text: 'Theme' }),
+    group,
+    el('div', { class: 'suffix', text: 'System follows this device. The 3D view and saved images stay dark.' }),
+  ]);
+}
 
 interface FieldSpec {
   key: keyof Settings;
@@ -81,6 +117,7 @@ export function buildSettingsView(): void {
   }
   host.append(grid);
   host.append(buildZoneEditor());
+  host.append(buildThemeField());
 
   const toggles = el('div', { class: 'toggle-list' });
   for (const toggle of TOGGLES) {

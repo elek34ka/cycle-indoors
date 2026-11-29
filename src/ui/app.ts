@@ -4,6 +4,7 @@ import { registerMockDevices, mock } from '../devices/setup';
 import { restorePairedDevices } from '../devices/ble/pair';
 import { settings } from '../core/settings';
 import { keepScreenAwake } from '../core/wake-lock';
+import { startTheme } from '../core/theme';
 import { session } from '../session/session';
 import { CatalogClient } from '../catalog/client';
 import { openLibraryStore, type LibraryStore } from '../library/db';
@@ -33,6 +34,8 @@ export interface BootOptions {
 }
 
 export function bootApp(options: BootOptions = {}): void {
+  // before any view is built, so every canvas paints in the right theme from its first frame
+  startTheme(document, settings, typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : undefined);
   // Opens in the background: nothing at boot waits for IndexedDB.
   const personal = new PersonalLibrary(options.store ?? openLibraryStore());
   const rideView = new RideView((snapshot) => showSummary(snapshot, personal), personal);
