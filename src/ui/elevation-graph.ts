@@ -1,6 +1,8 @@
 import { gradientColor, type Course, type CoursePosition } from '../activity/course';
 import type { SessionSnapshot } from '../session/session';
 import { paintBackground } from './profile-graph';
+import { currentTheme, themeEvents } from '../core/theme';
+import { DARK_GRAPH, graphPalette, type GraphPalette } from './graph-palette';
 
 /** The top margin holds the 24 px elevation readout, drawn centred on y 18. */
 const PADDING = { top: 36, right: 14, bottom: 21, left: 52 };
@@ -128,6 +130,8 @@ export interface ElevationView {
   hoverDistance?: number;
   /** paint this colour first instead of clearing to transparent (for an image) */
   background?: string;
+  /** the chart colours; dark when absent, as the saved images and the 3D window are */
+  palette?: Readonly<GraphPalette>;
 }
 
 /** Opacity of the course a ride did not reach. */
@@ -139,10 +143,11 @@ const UNRIDDEN_ALPHA = 0.3;
  * the saved image all draw through this.
  */
 export function drawElevationProfile(ctx: CanvasRenderingContext2D, size: Size, view: ElevationView): void {
+  const c = view.palette ?? DARK_GRAPH;
   paintBackground(ctx, size, view.background);
 
   if (!view.course || !view.course.hasElevation) {
-    ctx.fillStyle = 'rgba(147,161,180,0.55)';
+    ctx.fillStyle = c.emptyText;
     ctx.font = '14px -apple-system, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -210,7 +215,7 @@ export function drawElevationProfile(ctx: CanvasRenderingContext2D, size: Size, 
     });
     const last = columns[columns.length - 1];
     if (last) ctx.lineTo(xOf(last.d1), yOf(last.e1));
-    ctx.strokeStyle = `rgba(231,236,243,${0.85 * alpha})`;
+    ctx.strokeStyle = `rgba(${c.outlineRgb},${0.85 * alpha})`;
     ctx.lineWidth = 1.3;
     ctx.stroke();
   };
@@ -234,7 +239,7 @@ export function drawElevationProfile(ctx: CanvasRenderingContext2D, size: Size, 
 
   // axes
   ctx.font = '12px ui-monospace, Menlo, monospace';
-  ctx.fillStyle = 'rgba(147,161,180,0.7)';
+  ctx.fillStyle = c.axisLabel;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   ctx.fillText(`${Math.round(course.maxEle)}`, p.x - 6, p.y + 4);
@@ -245,27 +250,27 @@ export function drawElevationProfile(ctx: CanvasRenderingContext2D, size: Size, 
   ctx.textBaseline = 'alphabetic';
   for (let d = step; d < total; d += step) {
     const x = xOf(d);
-    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    ctx.strokeStyle = c.tick;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x, p.y);
     ctx.lineTo(x, base);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(147,161,180,0.55)';
+    ctx.fillStyle = c.axisFaint;
     ctx.fillText(`${(d / 1000).toFixed(d % 1000 === 0 ? 0 : 1)}`, x, base + 16);
   }
-  ctx.fillStyle = 'rgba(147,161,180,0.55)';
+  ctx.fillStyle = c.axisFaint;
   ctx.fillText('km', p.x + p.w, base + 16);
 
   if (view.header) {
     ctx.font = '600 20px ui-monospace, Menlo, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(231,236,243,0.95)';
+    ctx.fillStyle = c.readout;
     ctx.fillText(view.header, p.x + 2, 18);
   }
-  if (view.rider) drawRider(ctx, view.rider, xOf, yOf, p);
-  if (view.hoverDistance !== undefined) drawHover(ctx, course, view.hoverDistance, xOf, yOf, p);
+  if (view.rider) drawRider(ctx, view.rider, xOf, yOf, p, c);
+  if (view.hoverDistance !== undefined) drawHover(ctx, course, view.hoverDistance, xOf, yOf, p, c);
 }
 
 function drawRider(
@@ -274,10 +279,11 @@ function drawRider(
   xOf: (d: number) => number,
   yOf: (e: number) => number,
   p: Plot,
+  c: Readonly<GraphPalette>,
 ): void {
   const { distance, ele, gradient, totalAscent } = rider;
   const x = xOf(distance);
-  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.strokeStyle = c.riderLine;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(x, p.y);
@@ -286,7 +292,7 @@ function drawRider(
 
   ctx.beginPath();
   ctx.arc(x, yOf(ele), 4, 0, Math.PI * 2);
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = c.riderDot;
   ctx.fill();
 
   // Elevation and gradient, side by side, with the gradient in its own colour.
@@ -298,13 +304,13 @@ function drawRider(
   const eleText = `${Math.round(ele)} m`;
   const gradeText = `${gradient >= 0 ? '+' : ''}${gradient.toFixed(1)}%`;
   const ascentText = `↑ ${Math.round(totalAscent)} m`;
-  ctx.fillStyle = 'rgba(231,236,243,0.95)';
+  ctx.fillStyle = c.readout;
   ctx.fillText(eleText, p.x + 2, 18);
   const w1 = ctx.measureText(eleText).width;
   ctx.fillStyle = gradientColor(gradient);
   ctx.fillText(gradeText, p.x + 16 + w1, 18);
   const w2 = ctx.measureText(gradeText).width;
-  ctx.fillStyle = 'rgba(147,161,180,0.9)';
+  ctx.fillStyle = c.readoutDim;
   ctx.fillText(ascentText, p.x + 30 + w1 + w2, 18);
 }
 
@@ -315,11 +321,12 @@ function drawHover(
   xOf: (d: number) => number,
   yOf: (e: number) => number,
   p: Plot,
+  c: Readonly<GraphPalette>,
 ): void {
   const point = course.at(distance);
   const x = xOf(distance);
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+  ctx.strokeStyle = c.elevationHoverLine;
   ctx.setLineDash([3, 3]);
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -331,7 +338,7 @@ function drawHover(
   ctx.beginPath();
   ctx.arc(x, yOf(point.ele), 3.5, 0, Math.PI * 2);
   ctx.fillStyle = gradientColor(point.gradient);
-  ctx.strokeStyle = '#fff';
+  ctx.strokeStyle = c.hoverRing;
   ctx.lineWidth = 1.5;
   ctx.fill();
   ctx.stroke();
@@ -340,14 +347,14 @@ function drawHover(
   ctx.font = '13px ui-monospace, Menlo, monospace';
   const tw = ctx.measureText(text).width + 14;
   const bx = Math.min(p.x + p.w - tw, Math.max(p.x, x + 8));
-  ctx.fillStyle = 'rgba(12,16,22,0.94)';
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillStyle = c.elevationTooltipFill;
+  ctx.strokeStyle = c.tooltipBorder;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.roundRect(bx, p.y + 2, tw, 22, 5);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = 'rgba(236,241,247,0.95)';
+  ctx.fillStyle = c.tooltipText;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, bx + 7, p.y + 13);
@@ -370,6 +377,8 @@ export class ElevationGraph {
   private drawnKey: string | undefined;
   /** false while the screen it is on is not shown: it then paints nothing */
   private active = true;
+  /** A theme switch repaints at once, for a graph no frame will tick (the summary). */
+  private readonly offTheme = themeEvents.on('change', () => this.draw());
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -426,6 +435,7 @@ export class ElevationGraph {
   /** Stop following the canvas's size; for a graph whose canvas is being thrown away. */
   dispose(): void {
     this.observer.disconnect();
+    this.offTheme();
   }
 
   private resize(): void {
@@ -453,7 +463,8 @@ export class ElevationGraph {
    * would paint the same picture, so they paint nothing.
    */
   private drawKey(position: CoursePosition | undefined): string {
-    const size = `${this.width}x${this.height}`;
+    // the theme first: a switch mid-ride repaints on the next frame
+    const size = `${currentTheme()}|${this.width}x${this.height}`;
     const course = this.course;
     if (!position || !course || !course.hasElevation) return size;
     const p = elevationPlot({ width: this.width, height: this.height });
@@ -475,6 +486,7 @@ export class ElevationGraph {
       ...(position ? { rider: position } : {}),
       ...(this.finished ? { ridden: this.finished.ridden, header: this.finished.header } : {}),
       ...(this.hoverDistance !== undefined ? { hoverDistance: this.hoverDistance } : {}),
+      palette: graphPalette(currentTheme()),
     });
   }
 }

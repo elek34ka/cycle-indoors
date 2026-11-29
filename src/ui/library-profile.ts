@@ -1,16 +1,17 @@
 import { zoneForRatio } from '../core/zones';
 import type { CompactBlock } from '../catalog/types';
 
-/** Free-ride blocks have no target; they are drawn low and grey. */
+/** Free-ride blocks have no target; they are drawn low and grey, in the
+ *  theme's `--free-block` (an SVG fill attribute cannot take a CSS var). */
 const FREE_RATIO = 0.45;
-const FREE_COLOR = '#3a4656';
 /** Never scale a profile to less than this, so an easy workout looks easy. */
 const MIN_PEAK = 1.2;
 
 export interface BlockShape {
   /** polygon corners: bottom-left, top-left, top-right, bottom-right */
   points: [number, number][];
-  color: string;
+  /** the zone's colour, or null for a free-ride block */
+  color: string | null;
 }
 
 /**
@@ -33,7 +34,7 @@ export function workoutShapes(blocks: CompactBlock[], width: number, height: num
     const to = end ?? from;
     shapes.push({
       points: [[x0, height], [x0, y(from)], [x1, y(to)], [x1, height]],
-      color: start === null ? FREE_COLOR : zoneForRatio((from + to) / 2).color,
+      color: start === null ? null : zoneForRatio((from + to) / 2).color,
     });
   }
   return shapes;
@@ -76,7 +77,8 @@ export function workoutProfileSvg(blocks: CompactBlock[], width = 120, height = 
   for (const shape of workoutShapes(blocks, width, height)) {
     const poly = document.createElementNS(SVG, 'polygon');
     poly.setAttribute('points', fmt(shape.points));
-    poly.setAttribute('fill', shape.color);
+    if (shape.color === null) poly.setAttribute('class', 'lib-free-block');
+    else poly.setAttribute('fill', shape.color);
     root.append(poly);
   }
   return root;

@@ -136,6 +136,14 @@ settings (training zones included), ride log and My library references. It is lo
 key that only you hold. **Lose the key and the backup is gone.** Restoring
 **replaces** the profile on that device; it does not merge.
 
+### Theme
+
+Settings → Theme switches the app between **Dark** (the default), **Light**
+and **System**, which follows the device's light or dark setting and changes
+with it, mid-ride included. Zone, gradient and map colours are the same in
+both themes. The Route 3D preview and the saved summary images always stay
+dark. The choice belongs to the device, so a backup does not carry it.
+
 ### Version
 
 The bottom of the Settings tab shows the app's version, such as `beta 0.5.0`,
@@ -161,7 +169,7 @@ calibration, and virtual gears or steering.
 
 ```
 src/
-  core/        event bus, formatting, power/HR zones, settings store
+  core/        event bus, formatting, power/HR zones, settings store, theme
   workout/     workout model, .zwo parser, .fit workout parser, built-in workouts
   fit/         FIT binary layer: CRC, profile tables, decoder, encoder
   activity/    track and course model, GPX and FIT activity read/write,

@@ -8,7 +8,11 @@ dom.window.localStorage.setItem('cycle-indoors.settings.v1', JSON.stringify({ ft
 // exactly the ticks an idle ride screen gets. Restored at the end: every test
 // file shares these globals.
 const realNow = performance.now.bind(performance);
-let clock = realNow();
+// Whole milliseconds, so every step below is exact. From a fractional start,
+// `(start + 1000) - start` is not 1000 when the sum crosses a power of two
+// (e.g. 1999.98… + 1000 > 2048), the second comes out as 0.9999999999999998
+// and is not recorded: the check failed or passed by when the file ran.
+let clock = Math.round(realNow());
 performance.now = () => clock;
 
 /** Each graph clears its canvas once per paint; count those per canvas. */

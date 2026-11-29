@@ -10,6 +10,8 @@ import {
 } from '../activity/smoothing';
 import type { ActivityTrack } from '../activity/types';
 import { settings } from '../core/settings';
+import { currentTheme, themeEvents } from '../core/theme';
+import { graphPalette } from './graph-palette';
 import { loadFile } from '../loaders';
 import { session } from '../session/session';
 import { distanceForX, xForDistance, type Plot } from './elevation-graph';
@@ -39,8 +41,6 @@ const PADDING = { top: 12, right: 14, bottom: 22, left: 52 };
  *  ±80% blip that would squash everything else flat; nothing ridable is
  *  steeper than the parameters allow, so the range stops at ±30%. */
 const GRADIENT_AXIS_LIMIT = 30;
-const ORIGINAL_COLOR = 'rgba(147,161,180,0.85)';
-const SMOOTHED_COLOR = '#4da3ff';
 
 /** Smallest and largest of several series, without spreading a 40 000-sample
  *  route into one call's arguments. */
@@ -239,6 +239,7 @@ export class RouteSmootherView {
       this.showParams();
       this.schedule();
     });
+    themeEvents.on('change', () => this.draw());
     this.refreshButtons();
   }
 
@@ -522,8 +523,9 @@ export class RouteSmootherView {
     }
     ctx.globalAlpha = 1;
 
-    this.trace(ctx, p.distances, p.original, xOf, yOf, ORIGINAL_COLOR, 1);
-    this.trace(ctx, p.distances, p.smoothed, xOf, yOf, SMOOTHED_COLOR, 2);
+    const c = graphPalette(currentTheme());
+    this.trace(ctx, p.distances, p.original, xOf, yOf, c.smootherOriginal, 1);
+    this.trace(ctx, p.distances, p.smoothed, xOf, yOf, c.smootherSmoothed, 2);
 
     this.axes(ctx, plot, total, `${Math.round(hi)} m`, `${Math.round(lo)} m`);
     this.cursor(ctx, plot, xOf);
@@ -545,14 +547,15 @@ export class RouteSmootherView {
     const yOf = (g: number) => plot.y + plot.h - ((Math.max(lo, Math.min(hi, g)) - lo) / span) * plot.h;
 
     // zero, and the limits the smoothed trace must stay inside
+    const c = graphPalette(currentTheme());
     ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.strokeStyle = c.smootherZero;
     ctx.beginPath();
     ctx.moveTo(plot.x, yOf(0));
     ctx.lineTo(plot.x + plot.w, yOf(0));
     ctx.stroke();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = 'rgba(240,195,60,0.45)';
+    ctx.strokeStyle = c.smootherLimit;
     for (const limit of [p.params.minGradient, p.params.maxGradient]) {
       ctx.beginPath();
       ctx.moveTo(plot.x, yOf(limit));
@@ -573,8 +576,8 @@ export class RouteSmootherView {
       ctx.lineWidth = width;
       ctx.stroke();
     };
-    steps(p.originalGradient, ORIGINAL_COLOR, 1);
-    steps(p.smoothedGradient, SMOOTHED_COLOR, 2);
+    steps(p.originalGradient, c.smootherOriginal, 1);
+    steps(p.smoothedGradient, c.smootherSmoothed, 2);
 
     this.axes(ctx, plot, total, `${signed(hi, 0)}%`, `${signed(lo, 0)}%`);
     this.cursor(ctx, plot, xOf);
@@ -593,7 +596,7 @@ export class RouteSmootherView {
 
   private axes(ctx: CanvasRenderingContext2D, plot: Plot, total: number, top: string, bottom: string): void {
     ctx.font = '12px ui-monospace, Menlo, monospace';
-    ctx.fillStyle = 'rgba(147,161,180,0.7)';
+    ctx.fillStyle = graphPalette(currentTheme()).axisLabel;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.fillText(top, plot.x - 6, plot.y + 4);
@@ -607,7 +610,7 @@ export class RouteSmootherView {
   private cursor(ctx: CanvasRenderingContext2D, plot: Plot, xOf: (d: number) => number): void {
     if (this.hoverDistance === undefined) return;
     const x = xOf(this.hoverDistance);
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.strokeStyle = graphPalette(currentTheme()).smootherCursor;
     ctx.setLineDash([3, 3]);
     ctx.lineWidth = 1;
     ctx.beginPath();

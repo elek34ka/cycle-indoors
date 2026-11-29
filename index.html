@@ -4,6 +4,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Cycle Indoors</title>
+    <script>
+      // The theme before the first paint, so a light page never flashes dark.
+      // A copy of resolveTheme in src/core/theme.ts, which re-applies it at boot.
+      try {
+        var theme = JSON.parse(localStorage.getItem('cycle-indoors.settings.v1') || '{}').theme;
+        if (theme === 'light' || (theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
+          document.documentElement.dataset.theme = 'light';
+        }
+      } catch (e) { /* loads dark; boot corrects it */ }
+    </script>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚴</text></svg>" />
   </head>
   <body>

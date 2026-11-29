@@ -190,6 +190,18 @@ pair precisely so the drawing code and the hit test cannot drift apart.
   specified key does not exist." — the sync treats only that as an empty
   bucket.
 
+- **Two themes, and the 3D window is in neither.** `<html data-theme>`
+  holds the resolved theme (`src/core/theme.ts`); `index.html` repeats the
+  rule inline so a light page never flashes dark. Every 2D colour is a CSS
+  token defined in both sets at the top of `styles.css`, or a field of
+  `GraphPalette` (`src/ui/graph-palette.ts`) for canvases; a new literal
+  colour shows as a dark patch in light. The dark token set is also pinned
+  on `.scene-dialog`, and `drawWorkoutGraph`/`drawElevationProfile` default
+  to `DARK_GRAPH`, which is what keeps the 3D window and the saved summary
+  images dark without either knowing about themes. So never pass a palette
+  from `summary-image.ts` or `route-scene-view.ts`, and a graph whose
+  colours follow the theme must add `currentTheme()` to its `drawKey`. Zone,
+  gradient and map colours are deliberately the same in both themes.
 - **Only `src/scene/render/` may import `three`.** It is a separate
   ~135 KB gzipped chunk, fetched when a 3D view first opens; one stray import
   elsewhere pulls it into the main bundle (`grep -rn "from 'three'" src`). The
