@@ -113,14 +113,18 @@ abstract class MockDevice implements Device {
 
   constructor(readonly id: string, readonly label: string, readonly roles: readonly DeviceRole[], protected rig: MockRig) {}
 
-  protected abstract map(tick: { power: number; cadence: number; heartRate: number; speed: number; distance: number }): Telemetry;
+  /** What this device reports for a tick of the rig, or nothing this tick. */
+  protected abstract map(tick: { power: number; cadence: number; heartRate: number; speed: number; distance: number }): Telemetry | undefined;
 
   async connect(): Promise<void> {
     this.setStatus('connecting');
     // A real BLE device takes a moment; keep the same shape so the UI is honest.
     await new Promise((resolve) => setTimeout(resolve, 350 + Math.random() * 350));
     this.rig.start();
-    this.unsubscribe = this.rig.bus.on('tick', (tick) => this.telemetry.emit('data', this.map(tick)));
+    this.unsubscribe = this.rig.bus.on('tick', (tick) => {
+      const telemetry = this.map(tick);
+      if (telemetry) this.telemetry.emit('data', telemetry);
+    });
     this.setStatus('connected');
   }
 
@@ -169,7 +173,38 @@ export class MockHeartRateMonitor extends MockDevice {
   }
 }
 
-export function createMockRig(): { rig: MockRig; trainer: MockTrainer; hrm: MockHeartRateMonitor } {
+/** How the simulated meter disagrees with the simulated trainer, so the
+ *  power comparison has something to find: it reads low by a few percent
+ *  and a couple of watts, as two real devices often do. */
+const METER_SCALE = 0.96;
+const METER_OFFSET = -2;
+/** Rig ticks per meter report: about once a second, like a crank-based
+ *  meter, against the trainer's four. */
+const METER_EVERY = 4;
+
+export class MockPowerMeter extends MockDevice {
+  private ticks = 0;
+  private power = { sum: 0, count: 0 };
+
+  constructor(rig: MockRig) {
+    super('mock-meter', 'Simulated power meter', ['power', 'cadence'], rig);
+    this.battery = 92;
+  }
+
+  protected override map(tick: { power: number; cadence: number }): Telemetry | undefined {
+    this.power.sum += tick.power;
+    this.power.count += 1;
+    if (++this.ticks % METER_EVERY !== 0) return undefined;
+    const mean = this.power.sum / this.power.count;
+    this.power = { sum: 0, count: 0 };
+    return {
+      power: mean > 0 ? Math.max(0, Math.round(mean * METER_SCALE + METER_OFFSET + noise(3))) : 0,
+      cadence: tick.cadence > 0 ? Math.max(0, Math.round(tick.cadence + noise(1))) : 0,
+    };
+  }
+}
+
+export function createMockRig(): { rig: MockRig; trainer: MockTrainer; hrm: MockHeartRateMonitor; meter: MockPowerMeter } {
   const rig = new MockRig();
-  return { rig, trainer: new MockTrainer(rig), hrm: new MockHeartRateMonitor(rig) };
+  return { rig, trainer: new MockTrainer(rig), hrm: new MockHeartRateMonitor(rig), meter: new MockPowerMeter(rig) };
 }

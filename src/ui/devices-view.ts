@@ -8,8 +8,8 @@ import { BlePowerMeter, BleHeartRateMonitor, BleSpeedCadenceSensor } from '../de
 import { BleDevice } from '../devices/ble/ble-device';
 import { bleLog } from '../devices/ble/log';
 import {
-  forgetDevice, isBluetoothAvailable, isBluetoothSupported, pairDevice,
-  requiresSecureContext, type PairKind,
+  applyRememberedUse, forgetDevice, isBluetoothAvailable, isBluetoothSupported, isCadenceOnly, pairDevice,
+  requiresSecureContext, setCadenceOnly, type PairKind,
 } from '../devices/ble/pair';
 import type { Device } from '../devices/types';
 import { session } from '../session/session';
@@ -52,6 +52,13 @@ interface Row {
   calibration: HTMLElement;
   calibrationText: HTMLElement;
   calibrationButton: HTMLButtonElement;
+  /** the Cadence only checkbox, on a power meter's row */
+  cadenceOnly: HTMLInputElement | null;
+}
+
+/** A device that reports power and is not the trainer: what Cadence only is for. */
+function isPowerMeter(device: Device): boolean {
+  return device.roles.includes('power') && !device.roles.includes('trainer');
 }
 
 /** What pairing shows while it runs: the chooser is open, then the link is
@@ -68,6 +75,7 @@ export class DevicesView {
   private sources!: HTMLElement;
   private rows = new Map<string, Row>();
   private simButton!: HTMLButtonElement;
+  private simMeterButton!: HTMLButtonElement;
   private lastChipRender = 0;
   /** A chip's pairing in progress, by its position in the top bar. */
   private chipStage: PairStage[] = [];
@@ -212,15 +220,19 @@ export class DevicesView {
   private buildSimulatorSection(): HTMLElement {
     this.simButton = el('button', { class: 'btn btn-small' }) as HTMLButtonElement;
     this.simButton.addEventListener('click', () => void this.toggleSimulator());
+    this.simMeterButton = el('button', { class: 'btn btn-small' }) as HTMLButtonElement;
+    this.simMeterButton.addEventListener('click', () => void this.toggleSimulatedMeter());
 
     return el('details', { class: 'sim-disclosure' }, [
       el('summary', { text: 'Simulator' }),
       el('p', {
         class: 'hint',
         text: 'A simulated trainer and heart-rate strap, for trying the app out '
-          + 'without hardware. Its numbers are invented — turn it off before a real ride.',
+          + 'without hardware. Its numbers are invented — turn it off before a real ride. '
+          + 'The simulated power meter reads a few percent below the trainer, for trying '
+          + 'Cadence only and the power comparison; it is not kept after a reload.',
       }),
-      el('div', { class: 'device-actions' }, [this.simButton]),
+      el('div', { class: 'device-actions' }, [this.simButton, this.simMeterButton]),
     ]);
   }
 
@@ -246,6 +258,27 @@ export class DevicesView {
       toast(`Simulator: ${(err as Error).message}`, 'error');
     } finally {
       this.simButton.disabled = false;
+      this.syncRows();
+    }
+  }
+
+  /** The simulated meter rides on the same simulated rider, but is added on
+   *  its own, so the trainer and strap stay exactly as they were. */
+  private async toggleSimulatedMeter(): Promise<void> {
+    this.simMeterButton.disabled = true;
+    try {
+      if (hub.find(mock.meter.id)) {
+        await hub.unregister(mock.meter.id);
+        toast('Simulated power meter removed.');
+      } else {
+        hub.register(mock.meter);
+        await mock.meter.connect();
+        toast('Simulated power meter connected.');
+      }
+    } catch (err) {
+      toast(`Simulator: ${(err as Error).message}`, 'error');
+    } finally {
+      this.simMeterButton.disabled = false;
       this.syncRows();
     }
   }
@@ -282,6 +315,7 @@ export class DevicesView {
       const device = known ?? chosen;
       if (!known) {
         hub.register(device);
+        applyRememberedUse(hub, device);
         this.syncRows();
       }
       show('Connecting…');
@@ -356,18 +390,39 @@ export class DevicesView {
     const calibration = el('div', { class: 'calibration' }, [calibrationButton, calibrationText]);
     calibration.hidden = true;
 
+    // Only a power meter can be told to supply cadence alone; set it before
+    // a ride as easily as during one, so it is shown connected or not. Only a
+    // Bluetooth meter's choice is remembered (setCadenceOnly ignores others).
+    let use: HTMLElement | null = null;
+    let cadenceOnly: HTMLInputElement | null = null;
+    if (isPowerMeter(device)) {
+      const input = el('input', { type: 'checkbox' }) as HTMLInputElement;
+      cadenceOnly = input;
+      input.checked = isCadenceOnly(device.id);
+      input.addEventListener('change', () => {
+        setCadenceOnly(device.id, input.checked);
+        hub.restrict(device.id, input.checked ? ['cadence'] : null);
+        this.refreshLive();
+      });
+      use = el('label', {
+        class: 'device-use',
+        title: 'Take only cadence from this meter; power, speed and distance come from the trainer',
+      }, [input, 'Cadence only']);
+    }
+
     const root = el('div', { class: 'device-row' }, [
       el('div', {}, [
         el('div', { class: 'name', text: device.label }),
         sub,
         detail,
         live,
+        use,
         calibration,
       ]),
       el('div', { class: 'device-row-actions' }, buttons),
     ]);
     this.list.append(root);
-    return { root, sub, live, detail, action, calibration, calibrationText, calibrationButton };
+    return { root, sub, live, detail, action, calibration, calibrationText, calibrationButton, cadenceOnly };
   }
 
   private calibrationAction(): void {
@@ -429,7 +484,14 @@ export class DevicesView {
       const row = this.rows.get(device.id);
       if (!row) continue;
 
-      const bits = [STATUS_LABEL[device.status], device.roles.map((r) => ROLE_LABEL[r] ?? r).join(', ')];
+      const limited = hub.restrictionOf(device.id);
+      const powerUnused = limited !== undefined && !limited.has('power');
+      // The hub is the truth: the row can be built before the remembered
+      // choice is applied.
+      if (row.cadenceOnly) row.cadenceOnly.checked = powerUnused;
+      const bits = [STATUS_LABEL[device.status], powerUnused
+        ? 'cadence only · power not used'
+        : device.roles.map((r) => ROLE_LABEL[r] ?? r).join(', ')];
       if (device.battery !== undefined) bits.push(`battery ${device.battery}%`);
       setText(row.sub, bits.join(' · '));
       // A failed pairing should leave its reason on screen, not only in a toast.
@@ -456,8 +518,11 @@ export class DevicesView {
     }
 
     setText(this.simButton, this.simulatorActive()
-      ? 'Remove simulated devices'
+      ? 'Remove simulated trainer + strap'
       : 'Add simulated trainer + strap');
+    setText(this.simMeterButton, hub.find(mock.meter.id)
+      ? 'Remove simulated power meter'
+      : 'Add simulated power meter');
 
     clear(this.sources);
     const metrics = [

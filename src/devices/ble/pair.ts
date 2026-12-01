@@ -1,4 +1,5 @@
 import type { Device } from '../types';
+import type { DeviceHub } from '../hub';
 import { BleHeartRateMonitor, BlePowerMeter, BleSpeedCadenceSensor } from './sensors';
 import { FtmsTrainer } from './ftms';
 import { SERVICE } from './uuids';
@@ -108,7 +109,16 @@ async function detectKind(bt: BluetoothDevice): Promise<Exclude<PairKind, 'any'>
 
 const KNOWN_KEY = 'cycle-indoors.ble-known.v1';
 
-interface KnownDevice { id: string; name: string; kind: Exclude<PairKind, 'any'>; }
+export interface KnownDevice {
+  id: string;
+  name: string;
+  kind: Exclude<PairKind, 'any'>;
+  /** a power meter the rider uses for its cadence alone */
+  cadenceOnly?: true;
+}
+
+/** The browser's id from either it or the hub's `ble:` id. */
+const btId = (id: string) => id.replace(/^ble:/, '');
 
 function readKnown(): KnownDevice[] {
   try {
@@ -121,14 +131,45 @@ function writeKnown(list: KnownDevice[]): void {
   try { localStorage.setItem(KNOWN_KEY, JSON.stringify(list)); } catch { /* non-fatal */ }
 }
 
+/**
+ * The list with `record` as the entry for its id. Picking the same device
+ * from the chooser again keeps what the rider chose for it (Cadence only):
+ * only Forget clears that.
+ */
+export function rememberIn(list: readonly KnownDevice[], record: KnownDevice): KnownDevice[] {
+  const previous = list.find((d) => d.id === record.id);
+  const next: KnownDevice = { id: record.id, name: record.name, kind: record.kind };
+  if (record.cadenceOnly ?? previous?.cadenceOnly) next.cadenceOnly = true;
+  return [...list.filter((d) => d.id !== record.id), next];
+}
+
 function remember(bt: BluetoothDevice, kind: Exclude<PairKind, 'any'>): void {
-  const list = readKnown().filter((d) => d.id !== bt.id);
-  list.push({ id: bt.id, name: bt.name ?? 'Bluetooth device', kind });
-  writeKnown(list);
+  writeKnown(rememberIn(readKnown(), { id: bt.id, name: bt.name ?? 'Bluetooth device', kind }));
 }
 
 export function forgetDevice(id: string): void {
-  writeKnown(readKnown().filter((d) => `ble:${d.id}` !== id && d.id !== id));
+  writeKnown(readKnown().filter((d) => d.id !== btId(id)));
+}
+
+/** Whether the rider set this power meter to Cadence only, in this browser. */
+export function isCadenceOnly(id: string): boolean {
+  return readKnown().some((d) => d.id === btId(id) && d.cadenceOnly === true);
+}
+
+export function setCadenceOnly(id: string, on: boolean): void {
+  writeKnown(readKnown().map((d) => {
+    if (d.id !== btId(id)) return d;
+    const { cadenceOnly: _, ...rest } = d;
+    return on ? { ...rest, cadenceOnly: true as const } : rest;
+  }));
+}
+
+/** The hub restriction a device's remembered choice asks for. Both places
+ *  that register a device call this straight after, before connecting, so
+ *  the first packet after a reload is already filtered. */
+export function applyRememberedUse(hub: DeviceHub, device: Device): void {
+  if (!(device instanceof BlePowerMeter)) return;
+  hub.restrict(device.id, isCadenceOnly(device.id) ? ['cadence'] : null);
 }
 
 export function knownDeviceNames(): KnownDevice[] {

@@ -45,6 +45,8 @@
   --notice-text: #f3dc9a;
   --track: #121823;
   --smoother-original: rgba(147,161,180,0.85);
+  --compare-trainer: #4da3ff;
+  --compare-meter: #f0963c;
   --scrim: rgba(5,8,12,0.78);
   --shadow: rgba(0, 0, 0, 0.45);
   --shadow-soft: rgba(0, 0, 0, 0.4);
@@ -98,6 +100,8 @@
   --notice-text: #6b4c00;
   --track: #e6eaef;
   --smoother-original: rgba(90,102,118,0.85);
+  --compare-trainer: #1f6feb;
+  --compare-meter: #c25e00;
   --scrim: rgba(30,40,55,0.38);
   --shadow: rgba(20, 30, 45, 0.14);
   --shadow-soft: rgba(20, 30, 45, 0.12);
@@ -785,6 +789,16 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .device-row .detail:empty, .device-row .live:empty { display: none; }
 .device-row .live { font-size: 13px; color: var(--accent); font-family: var(--mono); margin-top: 2px; }
 .device-row-actions { display: flex; gap: 6px; align-items: center; }
+.device-row .device-use {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.device-row .device-use input { accent-color: var(--accent); margin: 0; }
 .device-row .calibration { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
 .device-row .calibration[hidden] { display: none; }
 .device-row .calibration-text { font-size: 13px; color: var(--text-dim); }
@@ -1008,6 +1022,61 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .lib-smoother { display: grid; gap: 14px; padding-top: 14px; border-top: 1px solid var(--line-soft); min-width: 0; }
 .lib-detail .lib-smoother h2 { font-size: 17px; }
 .lib-smoother .hint { color: var(--text-faint); font-size: 14px; margin: -8px 0 0; }
+
+/* ---------- power comparison ---------- */
+
+/* display: grid on .field-grid would otherwise override the attribute */
+.compare-meter[hidden] { display: none; }
+.compare-reason { align-self: center; margin-right: auto; }
+.compare-live, .compare-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 18px;
+}
+.compare-live[hidden], .compare-result[hidden], .compare-bands[hidden] { display: none; }
+.compare-figure .label {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-faint);
+  font-weight: 600;
+}
+.compare-figure .value { font-family: var(--mono); font-size: 18px; color: var(--text); }
+.compare-figure .note { font-family: var(--mono); font-size: 13px; color: var(--text-dim); }
+.compare-result { display: grid; gap: 10px; }
+.compare-heading { font-size: 14px; color: var(--text-dim); font-family: var(--mono); }
+.compare-empty { margin: 0; color: var(--text-faint); font-size: 14px; }
+.compare-legend { display: flex; gap: 16px; font-size: 13px; color: var(--text-dim); flex-wrap: wrap; }
+.compare-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 16px;
+  vertical-align: middle;
+  margin-right: 6px;
+  border-top: 2px solid var(--text-dim);
+}
+.compare-legend .legend-trainer::before { border-top-color: var(--compare-trainer); }
+.compare-legend .legend-meter::before { border-top-color: var(--compare-meter); }
+.compare-chart {
+  position: relative;
+  height: 280px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.compare-chart canvas { display: block; touch-action: none; }
+.compare-readout { font-family: var(--mono); font-size: 13px; color: var(--text-dim); min-height: 1.4em; }
+.compare-bands {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 4px 18px;
+  font-size: 14px;
+}
+.compare-bands .th { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-faint); font-weight: 600; text-align: right; }
+.compare-bands .th:first-child, .compare-bands .band { text-align: left; }
+.compare-bands .band { color: var(--text-dim); }
+.compare-bands .num { font-family: var(--mono); text-align: right; }
 
 /* ---------- library ---------- */
 

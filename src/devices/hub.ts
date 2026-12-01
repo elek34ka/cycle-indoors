@@ -12,6 +12,10 @@ interface Reading {
   fromTrainer: boolean;
 }
 
+/** Every metric the hub merges. */
+export type Metric = 'power' | 'cadence' | 'speed' | 'heartRate' | 'distance';
+const METRICS: readonly Metric[] = ['power', 'cadence', 'speed', 'heartRate', 'distance'];
+
 type HubEvents = {
   devices: Device[];
   telemetry: Telemetry;
@@ -23,6 +27,9 @@ export class DeviceHub extends Emitter<HubEvents> {
   private devices: Device[] = [];
   private readings = new Map<string, Reading[]>();
   private cleanups = new Map<string, (() => void)[]>();
+  /** Devices the rider limited to some metrics (a power meter used for
+   *  cadence only); everything else they report is ignored. */
+  private restrictions = new Map<string, ReadonlySet<Metric>>();
 
   list(): readonly Device[] { return this.devices; }
 
@@ -48,9 +55,35 @@ export class DeviceHub extends Emitter<HubEvents> {
     if (device.status === 'connected') await device.disconnect().catch(() => {});
     this.cleanups.get(id)?.forEach((fn) => fn());
     this.cleanups.delete(id);
+    this.restrictions.delete(id);
     this.dropReadings(id);
     this.devices = this.devices.filter((d) => d.id !== id);
     this.emit('devices', [...this.devices]);
+  }
+
+  /**
+   * Take only `metrics` from a device, or everything again with `null`. Its
+   * held readings for the rest are dropped at once, so a restricted meter's
+   * last power cannot keep winning over the trainer until it goes stale.
+   * May be set before the device is registered.
+   */
+  restrict(deviceId: string, metrics: readonly Metric[] | null): void {
+    if (metrics) this.restrictions.set(deviceId, new Set(metrics));
+    else this.restrictions.delete(deviceId);
+    if (metrics) {
+      for (const key of METRICS) {
+        if (metrics.includes(key)) continue;
+        const list = this.readings.get(key);
+        if (list) this.readings.set(key, list.filter((r) => r.from !== deviceId));
+      }
+    }
+    this.emit('telemetry', this.snapshot());
+    this.emit('devices', [...this.devices]);
+  }
+
+  /** The metrics a device is limited to, or undefined when it is not. */
+  restrictionOf(deviceId: string): ReadonlySet<Metric> | undefined {
+    return this.restrictions.get(deviceId);
   }
 
   get trainer(): Device | undefined {
@@ -90,7 +123,9 @@ export class DeviceHub extends Emitter<HubEvents> {
   private ingest(device: Device, t: Telemetry): void {
     const now = performance.now();
     const fromTrainer = device.roles.includes('trainer');
-    for (const key of ['power', 'cadence', 'speed', 'heartRate', 'distance'] as const) {
+    const allowed = this.restrictions.get(device.id);
+    for (const key of METRICS) {
+      if (allowed && !allowed.has(key)) continue;
       const value = t[key];
       if (value === undefined || !Number.isFinite(value)) continue;
       const list = this.readings.get(key) ?? [];
