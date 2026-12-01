@@ -55,6 +55,19 @@ does not exist in Safari or Firefox, and it only runs over `https` or on
 - **Heart rate straps, power meters and speed/cadence sensors.** When two
   devices report the same thing, a dedicated sensor beats the trainer's
   estimate.
+- **Cadence only.** A power meter's row on the Devices tab can be set to
+  Cadence only: the app then takes just its cadence, and power (and speed)
+  come from the trainer. It switches at once, mid-ride too, and is
+  remembered per meter in this browser until you Forget the meter. It is
+  not a setting, so a backup does not carry it.
+- **Power comparison** (Settings) records a trainer's and a power meter's
+  power side by side, to decide which to trust. Start it and ride; it keeps
+  recording if you switch tabs or ride a workout, and never changes the
+  ride. Live: both 3 s powers and their difference. After Stop: a graph of
+  both and their difference, and stats: averages, mean and mean absolute
+  difference, the trainer's delay (allowed for in the stats), a linear fit
+  (slope and offset) and the difference per 50 W band. The result stays
+  until the next test or a reload, and downloads as CSV; nothing is stored.
 - **Reconnects on its own** after a dropped link, and pushes the current target
   to the trainer again.
 - **Spin-down calibration** for trainers that support it, from the Devices tab.
@@ -62,6 +75,9 @@ does not exist in Safari or Firefox, and it only runs over `https` or on
   packet exchanged, to diagnose a misbehaving trainer.
 - A **simulated trainer and strap** for trying the app without hardware. They
   are off by default, so invented numbers are never mistaken for a sensor.
+  A **simulated power meter** can be added beside them, on its own button,
+  to try Cadence only and the power comparison; it reads a few percent
+  below the simulated trainer and is not kept after a reload.
 
 ### Routes
 
@@ -176,11 +192,13 @@ src/
                elevation smoothing, Strava client
   session/     the ride engine (state machine, recorder, trainer commands),
                metrics, spin-down calibration
-  devices/     Device/TrainerControl interfaces, hub, physics, simulated rider
+  devices/     Device/TrainerControl interfaces, hub, physics, simulated rider,
+               power comparison (trainer vs power meter)
   devices/ble/ Web Bluetooth: parsers, GATT transport with reconnect, pairing,
                FTMS control point, Bluetooth log
   ui/          app shell, ride view, graphs, mini map, summary, settings,
-               devices, route smoother, Library, Route 3D preview window
+               devices, route smoother, power comparison, Library, Route 3D
+               preview window
   scene/       Route 3D preview: route geometry, drawn heights, repeated
                passes, kinds of land and their colours, made-up ground,
                ponds, scenery and ground details, mesh builders, the

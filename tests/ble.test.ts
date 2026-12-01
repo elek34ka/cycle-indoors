@@ -3,7 +3,7 @@ import {
   parseIndoorBikeData, parseSupportedPowerRange, parseUtf8,
 } from '../src/devices/ble/parsers';
 import { CrankCadenceTracker, WheelSpeedTracker } from '../src/devices/ble/revolutions';
-import { uuid16 } from '../src/devices/ble/pair';
+import { rememberIn, uuid16, type KnownDevice } from '../src/devices/ble/pair';
 import { DeviceHub } from '../src/devices/hub';
 import { Emitter } from '../src/core/pubsub';
 import type { Device, DeviceRole, DeviceStatus, Telemetry } from '../src/devices/types';
@@ -198,6 +198,68 @@ suite('the hub prefers a dedicated sensor over the trainer', () => {
   check('readings go stale rather than freezing on screen',
     localHub.snapshot(future).power === undefined, JSON.stringify(localHub.snapshot(future)));
   check('a stale metric has no source', localHub.sourceOf('power', future) === undefined);
+});
+
+suite('a power meter used for cadence only', () => {
+  const localHub = new DeviceHub();
+  const trainer = fakeDevice('trainer-1', ['trainer', 'power', 'cadence', 'speed'], 'Trainer');
+  const meter = fakeDevice('meter-1', ['power', 'cadence', 'speed'], 'Meter');
+  const other = fakeDevice('meter-2', ['power', 'cadence', 'speed'], 'Other meter');
+  localHub.register(trainer.device);
+  localHub.register(meter.device);
+
+  trainer.push({ power: 200, cadence: 85, speed: 32, distance: 100 });
+  meter.push({ power: 207, cadence: 88, speed: 35, distance: 900 });
+  check('unrestricted, the meter wins for power', localHub.snapshot().power === 207);
+
+  // Mid-stream: the meter's last power must not keep winning until it goes stale.
+  localHub.restrict(meter.device.id, ['cadence']);
+  check('restricting switches power to the trainer at once', localHub.snapshot().power === 200,
+    String(localHub.snapshot().power));
+  check('cadence still comes from the meter', localHub.snapshot().cadence === 88);
+  check('power is attributed to the trainer', localHub.sourceOf('power')?.label === 'Trainer');
+  check('cadence is attributed to the meter', localHub.sourceOf('cadence')?.label === 'Meter');
+
+  meter.push({ power: 300, cadence: 91, speed: 40, distance: 950 });
+  const restricted = localHub.snapshot();
+  check('a restricted meter\'s new power is ignored', restricted.power === 200, String(restricted.power));
+  check('and its wheel speed', restricted.speed === 32, String(restricted.speed));
+  check('and its distance', restricted.distance === 100, String(restricted.distance));
+  check('its new cadence is used', restricted.cadence === 91);
+
+  localHub.restrict(meter.device.id, null);
+  check('lifting it does not revive a dropped reading', localHub.snapshot().power === 200);
+  meter.push({ power: 210, cadence: 90 });
+  check('lifted, the meter wins again on its next packet', localHub.snapshot().power === 210);
+
+  localHub.restrict(meter.device.id, ['cadence']);
+  localHub.register(other.device);
+  other.push({ power: 250 });
+  check('a second, unrestricted meter is unaffected', localHub.snapshot().power === 250);
+
+  const lone = new DeviceHub();
+  const onlyMeter = fakeDevice('meter-3', ['power', 'cadence']);
+  lone.restrict(onlyMeter.device.id, ['cadence']);
+  lone.register(onlyMeter.device);
+  onlyMeter.push({ power: 180, cadence: 80 });
+  check('set before register, with no trainer: no power at all', lone.snapshot().power === undefined);
+  check('but cadence', lone.snapshot().cadence === 80);
+});
+
+suite('a meter\'s Cadence only choice survives re-pairing', () => {
+  const list: KnownDevice[] = [
+    { id: 'a', name: 'Meter A', kind: 'power', cadenceOnly: true },
+    { id: 'b', name: 'Meter B', kind: 'power' },
+  ];
+  const repaired = rememberIn(list, { id: 'a', name: 'Meter A (renamed)', kind: 'power' });
+  const a = repaired.find((d) => d.id === 'a');
+  check('re-pairing keeps the choice', a?.cadenceOnly === true, JSON.stringify(a));
+  check('and takes the new name', a?.name === 'Meter A (renamed)');
+  check('the other meter keeps its own', repaired.find((d) => d.id === 'b')?.cadenceOnly === undefined);
+  check('one record per device', repaired.filter((d) => d.id === 'a').length === 1);
+
+  const added = rememberIn(repaired, { id: 'c', name: 'Meter C', kind: 'power' });
+  check('a new device does not inherit it', added.find((d) => d.id === 'c')?.cadenceOnly === undefined);
 });
 
 report();

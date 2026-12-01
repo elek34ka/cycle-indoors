@@ -1,7 +1,7 @@
 import type { RendererLoader } from '../scene/render/types';
 import { hub } from '../devices/hub';
 import { registerMockDevices, mock } from '../devices/setup';
-import { restorePairedDevices } from '../devices/ble/pair';
+import { applyRememberedUse, restorePairedDevices } from '../devices/ble/pair';
 import { settings } from '../core/settings';
 import { keepScreenAwake } from '../core/wake-lock';
 import { startTheme } from '../core/theme';
@@ -13,6 +13,7 @@ import { DevicesView } from './devices-view';
 import { LibraryView } from './library-view';
 import { RideView } from './ride-view';
 import { RouteSmootherView } from './route-smoother-view';
+import { PowerCompareView } from './power-compare-view';
 import { buildSettingsView } from './settings-view';
 import { buildStravaPanel } from './strava-panel';
 import { buildBackupPanel } from './backup-panel';
@@ -43,6 +44,7 @@ export function bootApp(options: BootOptions = {}): void {
   buildStravaPanel();
   buildBackupPanel(options.backup?.(personal) ?? browserBackup(personal, settings));
   new RouteSmootherView();
+  new PowerCompareView();
   new DevicesView();
   keepScreenAwake(navigator, document);
 
@@ -102,7 +104,10 @@ async function bootDevices(): Promise<void> {
     console.warn('could not list paired Bluetooth devices', err);
   }
 
-  for (const device of restored) hub.register(device);
+  for (const device of restored) {
+    hub.register(device);
+    applyRememberedUse(hub, device);
+  }
 
   if (restored.length > 0) {
     if (!settings.current.autoConnectBle) return;

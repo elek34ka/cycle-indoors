@@ -55,6 +55,9 @@ export interface GraphPalette {
   smootherZero: string;
   smootherLimit: string;
   smootherCursor: string;
+  // Power comparison chart; these two match --compare-trainer and --compare-meter
+  compareTrainer: string;
+  compareMeter: string;
 }
 
 export const DARK_GRAPH: Readonly<GraphPalette> = {
@@ -98,6 +101,8 @@ export const DARK_GRAPH: Readonly<GraphPalette> = {
   smootherZero: 'rgba(255,255,255,0.18)',
   smootherLimit: 'rgba(240,195,60,0.45)',
   smootherCursor: 'rgba(255,255,255,0.45)',
+  compareTrainer: '#4da3ff',
+  compareMeter: '#f0963c',
 };
 
 /** Dark ink on a light ground, at about the same weight as the dark set.
@@ -146,6 +151,8 @@ export const LIGHT_GRAPH: Readonly<GraphPalette> = {
   smootherZero: `rgba(${INK},0.2)`,
   smootherLimit: 'rgba(163,111,0,0.55)',
   smootherCursor: `rgba(${INK},0.45)`,
+  compareTrainer: '#1f6feb',
+  compareMeter: '#c25e00',
 };
 
 export function graphPalette(theme: Theme): Readonly<GraphPalette> {

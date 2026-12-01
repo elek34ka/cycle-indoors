@@ -97,6 +97,17 @@ pair precisely so the drawing code and the hit test cannot drift apart.
 - **FTMS Indoor Bike Data bit 0 is inverted** — "More Data": instantaneous
   speed is present when the bit is *clear*. A test packet got this wrong before
   the parser did.
+- **The power comparison never reads `hub.snapshot()`.** The snapshot
+  holds one merged power, and a meter set to Cadence only (`hub.restrict`)
+  has its power dropped before it gets there. `PowerComparison`
+  (`src/devices/power-recorder.ts`) listens to the two devices'
+  `onTelemetry` directly and bins by arrival time, not a timer. Its
+  arithmetic is pure, in `src/devices/power-compare.ts`. The CSV is the
+  raw seconds, with no carry-over; the stats and graph use the aligned rows.
+- **Cadence only lives in the known-device record** (`cycle-indoors.ble-known.v1`,
+  `pair.ts`), not in settings: per browser, kept on re-pair (`rememberIn`),
+  gone on Forget. Every place that registers a device calls
+  `applyRememberedUse` straight after, before connecting.
 - **One GATT operation at a time per device.** Every control-point exchange is a
   single slot in one queue (`FtmsControlPoint`). Splitting "request control"
   from "send target" let commands interleave and delivered targets out of
@@ -271,7 +282,9 @@ pair precisely so the drawing code and the hit test cannot drift apart.
   a `uint8` at 0.1 resolution, which cannot express the 0–100 ranges trainers
   advertise, and implementations disagree. ERG and simulation cover everything.
 - The simulated trainer and strap are **off by default** and folded away under a
-  disclosure, and are never auto-started when real hardware is known. Invented
+  disclosure, and are never auto-started when real hardware is known. The
+  simulated power meter (`MockPowerMeter`) is added only by its own button
+  and never on load; it reads low on purpose, for the power comparison. Invented
   numbers must never be mistakable for a sensor.
 - The mini map **does not keep the rider centred**: it eases the marker every
   frame and only pans once the rider leaves a dead zone. Pinning to the centre
