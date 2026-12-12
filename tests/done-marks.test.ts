@@ -28,7 +28,10 @@ settings.patch({ libraryFilters: NO_FILTERS, librarySection: 'workouts' });
 const build = await buildCatalog([
   { path: 'workouts/vo2/The_Famous_40_20_s.zwo', bytes: zwo("The Famous 40/20's") },
   { path: 'workouts/vo2/Short_40_20.zwo', bytes: zwo('Short 40/20') },
-  { path: 'plans/Base_Builder/Week_1/1_1_Easy.zwo', bytes: zwo('Easy') },
+  // An author and a description with markup, for the plan's in-place preview.
+  { path: 'plans/Base_Builder/Week_1/1_1_Easy.zwo', bytes: enc(`<workout_file><author>Coach K</author><name>Easy</name>
+    <description>&lt;b&gt;Spin&lt;/b&gt; easy.
+Keep it light.</description><workout><SteadyState Duration="600" Power="0.7"/></workout></workout_file>`) },
   { path: 'plans/Base_Builder/Week_1/1_2_Tempo.zwo', bytes: zwo('Tempo') },
   { path: 'plans/Base_Builder/Week_2/2_1_Long.zwo', bytes: zwo('Long') },
   { path: 'plans/Other_Plan/O_1.zwo', bytes: zwo('Other one') },
@@ -38,7 +41,9 @@ const objects = new Map<string, Uint8Array>([
   [`${BASE}/index.json`, enc(JSON.stringify(build.index))],
   ...build.files.map((f) => [`${BASE}/${f.key}`, f.bytes] as [string, Uint8Array]),
 ]);
+let fetches = 0;
 const fetchFn = async (url: string) => {
+  fetches++;
   const body = objects.get(url);
   return body ? new Response(body as BlobPart) : new Response('missing', { status: 404 });
 };
@@ -158,6 +163,86 @@ suite('when the summary offers a mark', () => {
     offeredAfterSwap);
   check('and marks the My library entry', mineMarks.length === 1);
   check('no workout loaded: nothing offered', !offeredFreeRide);
+});
+
+// A plan's workouts open in place. Easy, Tempo and Long are all done by now.
+doc.querySelector<HTMLButtonElement>('#tabs [data-tab="library"]')!.click();
+await settle();
+section('plans');
+row('catalog:plan:Base_Builder')!.click();
+await settle();
+const planLi = (key: string) => lib(`.lib-plan-workouts li[data-key="${key}"]`);
+const planTitle = (key: string) => planLi(key)?.querySelector<HTMLButtonElement>('.lib-plan-title');
+const openKeys = () => Array.from(doc.querySelectorAll<HTMLElement>('#library-root .lib-plan-preview'))
+  .map((p) => p.closest('li')?.dataset.key);
+const isOpen = (key: string) => planTitle(key)?.getAttribute('aria-expanded') === 'true'
+  && planLi(key)?.querySelector('.lib-plan-preview') !== null;
+const ftpBefore = settings.current.ftp;
+
+const fetchesBefore = fetches;
+planTitle(K.easy)!.click();
+const easy = planLi(K.easy)!.querySelector('.lib-plan-preview');
+const preview = {
+  open: isOpen(K.easy) && planTitle(K.easy)!.tagName === 'BUTTON',
+  profile: easy?.querySelector('svg') !== null && easy?.querySelectorAll('ol.lib-blocks li').length === 1,
+  author: easy?.querySelector('.lib-author')?.textContent ?? '',
+  desc: easy?.querySelector('.lib-desc')?.textContent ?? '',
+  noMarkup: easy?.querySelector('.lib-desc b') === null,
+  fetched: fetches - fetchesBefore,
+};
+// The rest of the line toggles too, and opening one folds the other.
+planLi(K.tempo)!.querySelector<HTMLElement>('.lib-plan-row .lib-meta')!.click();
+const afterSecond = openKeys();
+const easyFolded = planTitle(K.easy)!.getAttribute('aria-expanded') === 'false';
+// Done on the open one re-renders the pane; Done on a folded one opens nothing.
+planLi(K.tempo)!.querySelector<HTMLButtonElement>('.lib-done-toggle')!.click();
+await settle();
+planLi(K.long)!.querySelector<HTMLButtonElement>('.lib-done-toggle')!.click();
+await settle();
+const afterDone = { open: openKeys(), tempoUndone: !planLi(K.tempo)!.classList.contains('done') };
+settings.patch({ ftp: 300 });
+const wattsAtNewFtp = planLi(K.tempo)!.querySelector('.lib-plan-preview .lib-blocks')?.textContent ?? '';
+settings.patch({ ftp: ftpBefore });
+// Ride on a folded line loads it and opens nothing.
+planLi(K.easy)!.querySelector<HTMLButtonElement>('.lib-ride')!.click();
+await settle();
+const rodeEasy = doc.querySelector('#workout-meta h3')?.textContent;
+doc.querySelector<HTMLButtonElement>('#tabs [data-tab="library"]')!.click();
+await settle();
+const afterRide = openKeys();
+// Hidden by the done filter: it leaves the list and nothing stays open.
+select('done', 'todo');
+planLi(K.tempo)!.querySelector<HTMLButtonElement>('.lib-done-toggle')!.click();
+await settle();
+const hiddenOpen = openKeys();
+select('done', 'any');
+const backInList = { listed: planLi(K.tempo) !== null, open: openKeys() };
+// Another plan, then back: nothing open.
+planTitle(K.tempo)!.click();
+row('catalog:plan:Other_Plan')!.click();
+row('catalog:plan:Base_Builder')!.click();
+const afterOtherPlan = openKeys();
+// And clicking the open one again folds it.
+planTitle(K.easy)!.click();
+planTitle(K.easy)!.click();
+const folded = openKeys();
+
+suite('a plan\'s workouts open in place', () => {
+  check('the title is a button that opens its workout', preview.open);
+  check('the preview has the profile and the block list', preview.profile);
+  check('and the author', preview.author === 'by Coach K', preview.author);
+  check('the description is literal text, line breaks kept',
+    preview.desc === '<b>Spin</b> easy.\nKeep it light.' && preview.noMarkup, JSON.stringify(preview.desc));
+  check('opening it fetches nothing', preview.fetched === 0, String(preview.fetched));
+  check('opening another folds the first', afterSecond.join() === K.tempo && easyFolded, afterSecond.join());
+  check('Done on the open workout keeps it open; Done on another opens nothing',
+    afterDone.open.join() === K.tempo && afterDone.tempoUndone, afterDone.open.join());
+  check('a new FTP redraws its blocks in watts', wattsAtNewFtp.includes('210 W (70%)'), wattsAtNewFtp);
+  check('Ride loads it and opens nothing', rodeEasy === 'Easy' && afterRide.join() === K.tempo, `${rodeEasy} / ${afterRide.join()}`);
+  check('hidden by the done filter: nothing open, then or after',
+    hiddenOpen.length === 0 && backInList.listed && backInList.open.length === 0, `${hiddenOpen.join()} / ${backInList.open.join()}`);
+  check('another plan and back: nothing open', afterOtherPlan.length === 0, afterOtherPlan.join());
+  check('clicking the open one folds it', folded.length === 0, folded.join());
 });
 
 settings.patch({ libraryFilters: NO_FILTERS, librarySection: 'workouts' });

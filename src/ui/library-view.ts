@@ -73,6 +73,21 @@ function blockTarget(block: CompactBlock, ftp: number): string {
   return targetText({ powerStart: block[1], powerEnd: block[2] ?? block[1] } as Segment, ftp) ?? '';
 }
 
+/** A workout's blocks, one zone-coloured line each, in watts at `ftp`.
+ *  Workouts' detail and a plan's preview both show blocks through this. */
+function blockList(blocks: CompactBlock[], ftp: number): HTMLElement {
+  const list = el('ol', { class: 'lib-blocks' });
+  for (const b of blocks) {
+    const color = b[1] === null ? 'var(--text-faint)' : zoneForRatio(((b[1] ?? 0) + (b[2] ?? b[1] ?? 0)) / 2).color;
+    list.append(el('li', {}, [
+      el('span', { class: 'bar', attrs: { style: `background:${color}` } }),
+      el('span', { text: mmss(b[0]) }),
+      el('span', { text: blockTarget(b, ftp) }),
+    ]));
+  }
+  return list;
+}
+
 /**
  * The Library tab: workouts, routes and plans from every source, searchable
  * and filterable, each loadable onto the ride with one press. The catalog is
@@ -92,6 +107,9 @@ export class LibraryView {
   /** done marks by entry key → when (unix ms) */
   private done = new Map<string, number>();
   private followedPlan: string | undefined;
+  /** the plan workout opened in place, and the plan it was opened in; kept
+   *  here because every re-render rebuilds the detail pane */
+  private openPlanWorkout: { plan: string; key: string } | undefined;
   /** the ride log, newest first */
   private rides: RideLogEntry[] = [];
 
@@ -523,15 +541,6 @@ export class LibraryView {
 
   private workoutDetail(w: WorkoutItem): void {
     const ftp = settings.current.ftp;
-    const blocks = el('ol', { class: 'lib-blocks' });
-    for (const b of w.blocks) {
-      const color = b[1] === null ? 'var(--text-faint)' : zoneForRatio(((b[1] ?? 0) + (b[2] ?? b[1] ?? 0)) / 2).color;
-      blocks.append(el('li', {}, [
-        el('span', { class: 'bar', attrs: { style: `background:${color}` } }),
-        el('span', { text: mmss(b[0]) }),
-        el('span', { text: blockTarget(b, ftp) }),
-      ]));
-    }
     this.fillDetail(
       el('h2', { text: w.title }),
       el('div', { class: 'lib-meta', text: workoutMeta(w) }),
@@ -542,7 +551,7 @@ export class LibraryView {
       // textContent, never innerHTML: descriptions come from other people's files
       w.description ? el('p', { class: 'lib-desc', text: w.description }) : null,
       el('div', { class: 'panel-head', text: `Blocks at ${ftp} W FTP` }),
-      blocks,
+      blockList(w.blocks, ftp),
     );
   }
 
@@ -712,6 +721,9 @@ export class LibraryView {
     let list: HTMLElement | undefined;
     let group: string | undefined;
     const f = this.filters;
+    // Open only in the plan it was opened in, and only while still listed.
+    const open = this.openPlanWorkout?.plan === p.id ? this.openPlanWorkout.key : undefined;
+    let openDrawn = false;
     for (const id of p.workouts) {
       const w = byId.get(id);
       if (!w || !passesDone(f, this.isDone(w.key))) continue;
@@ -722,14 +734,10 @@ export class LibraryView {
         list = el('ol', { class: 'lib-plan-workouts' });
         groups.append(list);
       }
-      list.append(el('li', { dataset: { key: w.key }, class: this.isDone(w.key) ? 'done' : '' }, [
-        el('span', { class: 'lib-plan-title', text: plainTitle.get(id) ?? w.title, title: w.title }),
-        el('span', { class: 'lib-meta', text: `${hhmmss(w.duration)} · TSS ${Math.round(w.tss)}` }),
-        this.doneBadge(w.key) ?? el('span'),
-        this.doneToggle(w.key, true),
-        this.rideButton(w.key, () => void this.ride(w, w.title)),
-      ]));
+      if (w.key === open) openDrawn = true;
+      list.append(this.planWorkoutRow(p, w, plainTitle.get(id) ?? w.title, w.key === open));
     }
+    if (!openDrawn) this.openPlanWorkout = undefined;
     const progress = planProgress(p, (id) => this.isDone(`catalog:${id}`));
     const following = this.followedPlan === p.id;
     const follow = el('button', {
@@ -747,6 +755,52 @@ export class LibraryView {
       el('div', { class: 'lib-actions' }, [follow]),
       groups.childElementCount > 0 ? groups : el('div', { class: 'empty', text: 'No workouts in this plan match the done filter.' }),
     );
+  }
+
+  /** One workout of a plan: its line, and its preview under it when open.
+   *  The line toggles the preview; Done and Ride stop their own clicks. */
+  private planWorkoutRow(p: PlanEntry, w: WorkoutItem, title: string, open: boolean): HTMLElement {
+    const previewId = `plan-preview-${w.key.replace(/[^\w-]/g, '_')}`;
+    const toggle = el('button', {
+      type: 'button', class: 'lib-plan-title', text: title, title: w.title,
+      attrs: { 'aria-expanded': String(open), 'aria-controls': previewId },
+    });
+    const li = el('li', { dataset: { key: w.key }, class: this.isDone(w.key) ? 'done' : '' });
+    li.append(el('div', { class: 'lib-plan-row', on: { click: () => this.togglePlanWorkout(p, w, li, toggle, previewId) } }, [
+      toggle,
+      el('span', { class: 'lib-meta', text: `${hhmmss(w.duration)} · TSS ${Math.round(w.tss)}` }),
+      this.doneBadge(w.key) ?? el('span'),
+      this.doneToggle(w.key, true),
+      this.rideButton(w.key, () => void this.ride(w, w.title)),
+    ]));
+    if (open) li.append(this.planWorkoutPreview(w, previewId));
+    return li;
+  }
+
+  /** Opens or folds a plan workout in the DOM as it is, without a re-render,
+   *  so a long plan's list does not move under the pointer. */
+  private togglePlanWorkout(p: PlanEntry, w: WorkoutItem, li: HTMLElement, toggle: HTMLElement, previewId: string): void {
+    const opening = !(this.openPlanWorkout?.plan === p.id && this.openPlanWorkout.key === w.key);
+    const plan = li.closest('.lib-plan') ?? li;
+    for (const preview of Array.from(plan.querySelectorAll('.lib-plan-preview'))) preview.remove();
+    for (const t of Array.from(plan.querySelectorAll('.lib-plan-title[aria-expanded="true"]'))) t.setAttribute('aria-expanded', 'false');
+    this.openPlanWorkout = opening ? { plan: p.id, key: w.key } : undefined;
+    if (!opening) return;
+    li.append(this.planWorkoutPreview(w, previewId));
+    toggle.setAttribute('aria-expanded', 'true');
+  }
+
+  /** What Workouts' detail shows about the ride itself; the row above it
+   *  already has the title, Done and Ride. Text only, never HTML. */
+  private planWorkoutPreview(w: WorkoutItem, id: string): HTMLElement {
+    const ftp = settings.current.ftp;
+    return el('div', { id, class: 'lib-plan-preview' }, [
+      workoutProfileSvg(w.blocks, 600, 72, 'lib-profile-large'),
+      w.author ? el('div', { class: 'lib-author', text: `by ${w.author}` }) : null,
+      w.description ? el('p', { class: 'lib-desc', text: w.description }) : null,
+      el('div', { class: 'panel-head', text: `Blocks at ${ftp} W FTP` }),
+      blockList(w.blocks, ftp),
+    ]);
   }
 
   private async follow(planId: string | undefined): Promise<void> {

@@ -112,7 +112,8 @@ does not exist in Safari or Firefox, and it only runs over `https` or on
 - **My library**: every file you load is kept in the browser and listed after
   a reload.
 - **Training plans**: follow one, mark workouts done, and the next undone
-  workout is offered as **Up next**.
+  workout is offered as **Up next**. Click a workout in a plan to open it in
+  place and see its profile, description and blocks before you ride it.
 - **3D view** on a route's details (shown only with the Route 3D preview
   setting on) opens the Route 3D preview in a window of its own. It is a preview: it never changes the ride's course, the session
   or the trainer, so it works mid-ride too. Play rides it at 80–450 W through
