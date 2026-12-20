@@ -147,6 +147,9 @@ suite('Cycling Power Feature (0x2A65)', () => {
   // bits 8 (indicator) and 20 (distributed system) are neighbours, not zeroing
   const neighbours = parseCyclingPowerFeature(dv(...u32((1 << 8) | (1 << 20))));
   check('neighbouring bits do not count', !neighbours.offsetCompensation && !neighbours.enhancedOffsetCompensation);
+  check('bit 12 is crank length adjustment', parseCyclingPowerFeature(dv(...u32(1 << 12))).crankLengthAdjustment);
+  const besideCrank = parseCyclingPowerFeature(dv(...u32((1 << 11) | (1 << 13))));
+  check('bits 11 and 13 are not', !besideCrank.crankLengthAdjustment);
   const short = parseCyclingPowerFeature(dv(0xff, 0xff));
   check('a short packet advertises nothing', !short.offsetCompensation && !short.enhancedOffsetCompensation);
 });

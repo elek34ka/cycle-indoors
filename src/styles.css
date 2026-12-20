@@ -804,6 +804,8 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .device-row .calibration-text { font-size: 13px; color: var(--text-dim); }
 .device-row .calibration.calibration-ok .calibration-text { color: var(--good); }
 .device-row .calibration.calibration-error .calibration-text { color: var(--danger-text); }
+.device-row .crank input[type="number"] { width: 7em; padding: 4px 7px; }
+.device-row .crank [hidden] { display: none; }
 
 .pair-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .device-actions { display: flex; gap: 8px; flex-wrap: wrap; }

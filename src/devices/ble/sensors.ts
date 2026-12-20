@@ -1,14 +1,17 @@
 import { settings } from '../../core/settings';
-import type { PowerMeterZero } from '../types';
+import type { PowerMeterCrank, PowerMeterZero } from '../types';
 import { BleDevice, writeAcknowledged } from './ble-device';
 import { BODY_SENSOR_LOCATION, CHARACTERISTIC, SERVICE } from './uuids';
 import {
   parseCsc, parseCyclingPower, parseCyclingPowerFeature, parseHeartRate, type CyclingPowerFeatures,
 } from './parsers';
 import {
-  CyclingPowerControlPoint, NO_ANSWER, cpsOpcodeName, encodeOffsetCompensation, failureReason,
-  offsetOf, parseCpsResponse,
+  CyclingPowerControlPoint, NO_ANSWER, cpsOpcodeName, crankLengthOf, encodeOffsetCompensation,
+  encodeRequestCrankLength, encodeSetCrankLength, failureReason, offsetOf, parseCpsResponse,
 } from './cps-control';
+
+/** Crank length exchanges are quick; never let one hold the queue for long. */
+const CRANK_TIMEOUT_MS = 5000;
 import { bleLog } from './log';
 import { CrankCadenceTracker, WheelSpeedTracker } from './revolutions';
 
@@ -48,6 +51,28 @@ export class BlePowerMeter extends BleDevice {
   features: CyclingPowerFeatures | undefined;
   hasControlPoint = false;
   private controlPoint: CyclingPowerControlPoint | undefined;
+  private crankLength: number | undefined;
+  private crankReading = false;
+  /** how long a crank length exchange may take; tests shorten it */
+  crankTimeoutMs = CRANK_TIMEOUT_MS;
+
+  private readonly crankApi: PowerMeterCrank = (() => {
+    const meter = this;
+    return {
+      get lengthMm() { return meter.crankLength; },
+      get reading() { return meter.crankReading; },
+      get torqueBased() { return meter.features?.measurementContext === 'torque'; },
+      async set(mm: number) {
+        const point = meter.controlPoint;
+        if (!point) throw new Error(`${meter.label} has no control point`);
+        const response = await point.request(encodeSetCrankLength(mm), meter.crankTimeoutMs);
+        if (!response) throw new Error(NO_ANSWER);
+        if (!response.ok) throw new Error(response.text);
+        // The meter is the only source of truth: show what it now holds.
+        return meter.readCrankLength(point);
+      },
+    };
+  })();
 
   private readonly zeroApi: PowerMeterZero = {
     start: async () => {
@@ -92,9 +117,34 @@ export class BlePowerMeter extends BleDevice {
 
     this.controlPoint = undefined;
     this.hasControlPoint = false;
+    this.crankLength = undefined;
+    this.crankReading = false;
     const feature = await this.readOnce(server, SERVICE.cyclingPower, CHARACTERISTIC.cyclingPowerFeature);
     this.features = feature ? parseCyclingPowerFeature(feature) : undefined;
     await this.setUpControl(server);
+    // Not awaited: a meter that never answers must still connect at once.
+    if (this.crank && this.controlPoint) void this.readCrankLength(this.controlPoint);
+  }
+
+  /** Offered only to a meter that says its crank length can be read and set. */
+  get crank(): PowerMeterCrank | undefined {
+    return this.controlPoint && this.features?.crankLengthAdjustment ? this.crankApi : undefined;
+  }
+
+  /** Ask the meter for its crank length. Undefined if it will not say. */
+  private async readCrankLength(point: CyclingPowerControlPoint): Promise<number | undefined> {
+    this.crankReading = true;
+    try {
+      const response = await point.request(encodeRequestCrankLength(), this.crankTimeoutMs);
+      const length = response ? crankLengthOf(response) : undefined;
+      // An answer from an older link must not overwrite the new link's.
+      if (point === this.controlPoint) this.crankLength = length;
+      return length;
+    } catch {
+      return undefined;
+    } finally {
+      if (point === this.controlPoint) this.crankReading = false;
+    }
   }
 
   /** Offered only to a meter that says it can zero and has somewhere to be

@@ -15,6 +15,9 @@ import type { Device } from '../devices/types';
 import { session } from '../session/session';
 import { describeSpinDown, isActive } from '../session/spin-down';
 import { NOT_ZEROED_TODAY, ZERO_ADVICE, describeZero, isZeroing, zeroedToday } from '../session/power-zero';
+import {
+  CRANK_ADVICE, CRANK_MAX_MM, CRANK_MIN_MM, CRANK_RANGE_MESSAGE, describeCrankChange, describeCrankLength,
+} from '../session/crank-length';
 import { clear, el, qs, setClass, setText, toast } from './dom';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -57,6 +60,23 @@ interface Row {
   cadenceOnly: HTMLInputElement | null;
   /** zeroing, on a power meter's row */
   zero: { root: HTMLElement; text: HTMLElement; button: HTMLButtonElement } | null;
+  /** the crank length line, on a power meter's row */
+  crank: CrankLine | null;
+}
+
+/** A power meter's crank length line, and what the rider is doing with it. */
+interface CrankLine {
+  root: HTMLElement;
+  text: HTMLElement;
+  change: HTMLButtonElement;
+  input: HTMLInputElement;
+  save: HTMLButtonElement;
+  cancel: HTMLButtonElement;
+  editing: boolean;
+  saving: boolean;
+  /** the last change's outcome, shown until the next Change */
+  result: string;
+  failed: boolean;
 }
 
 /** A device that reports power and is not the trainer: what Cadence only is for. */
@@ -400,7 +420,9 @@ export class DevicesView {
     let use: HTMLElement | null = null;
     let cadenceOnly: HTMLInputElement | null = null;
     let zero: Row['zero'] = null;
+    let crank: CrankLine | null = null;
     if (isPowerMeter(device)) {
+      crank = this.buildCrankLine(device);
       // Built for every power meter; shown only while it can be zeroed.
       const text = el('span', { class: 'calibration-text' });
       const button = el('button', { class: 'btn btn-small' }) as HTMLButtonElement;
@@ -430,12 +452,100 @@ export class DevicesView {
         live,
         use,
         zero?.root ?? null,
+        crank?.root ?? null,
         calibration,
       ]),
       el('div', { class: 'device-row-actions' }, buttons),
     ]);
     this.list.append(root);
-    return { root, sub, live, detail, action, calibration, calibrationText, calibrationButton, cadenceOnly, zero };
+    return { root, sub, live, detail, action, calibration, calibrationText, calibrationButton, cadenceOnly, zero, crank };
+  }
+
+  /** Built for every power meter; shown only while it has a crank length. */
+  private buildCrankLine(device: Device): CrankLine {
+    const text = el('span', { class: 'calibration-text' });
+    const change = el('button', { class: 'btn btn-small', text: 'Change' }) as HTMLButtonElement;
+    const input = el('input', {
+      type: 'number', step: '0.5', min: String(CRANK_MIN_MM), max: String(CRANK_MAX_MM),
+      title: 'Crank length in millimetres',
+    }) as HTMLInputElement;
+    const save = el('button', { class: 'btn btn-small btn-primary', text: 'Save' }) as HTMLButtonElement;
+    const cancel = el('button', { class: 'btn btn-small btn-ghost', text: 'Cancel' }) as HTMLButtonElement;
+    const root = el('div', { class: 'calibration crank' }, [change, input, save, cancel, text]);
+    root.hidden = true;
+    const line: CrankLine = {
+      root, text, change, input, save, cancel, editing: false, saving: false, result: '', failed: false,
+    };
+
+    change.addEventListener('click', () => {
+      const current = device.crank?.lengthMm;
+      input.value = current === undefined ? '' : String(current);
+      Object.assign(line, { editing: true, result: '', failed: false });
+      this.refreshLive();
+      input.focus();
+    });
+    cancel.addEventListener('click', () => {
+      Object.assign(line, { editing: false, result: '', failed: false });
+      this.refreshLive();
+    });
+    const submit = () => void this.saveCrankLength(device, line);
+    save.addEventListener('click', submit);
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') submit();
+      if (event.key === 'Escape') cancel.click();
+    });
+    return line;
+  }
+
+  private async saveCrankLength(device: Device, line: CrankLine): Promise<void> {
+    if (line.saving) return;
+    line.saving = true;
+    this.refreshLive();
+    try {
+      const { sent, reported } = await session.changeCrankLength(device.id, line.input.value);
+      const note = describeCrankChange(sent, reported);
+      Object.assign(line, { editing: false, result: note, failed: note !== '' });
+    } catch (err) {
+      const reason = (err as Error).message;
+      // A bad entry keeps the field open to correct; anything else ends the edit.
+      if (reason === CRANK_RANGE_MESSAGE) Object.assign(line, { result: reason, failed: true });
+      else Object.assign(line, { editing: false, result: `Change failed: ${reason}`, failed: true });
+    } finally {
+      line.saving = false;
+      this.refreshLive();
+    }
+  }
+
+  /** A connected meter that says its crank length can be read and set. */
+  private renderCrank(device: Device, row: Row): void {
+    const line = row.crank;
+    if (!line) return;
+    const crank = device.crank;
+    const offered = device.status === 'connected' && crank !== undefined;
+    line.root.hidden = !offered;
+    if (!offered || !crank) {
+      Object.assign(line, { editing: false, result: '', failed: false });
+      return;
+    }
+    const refused = session.whyNoCrankChange;
+    // A ride started mid-edit: drop the edit rather than offer a Save that fails.
+    if (refused && line.editing && !line.saving) line.editing = false;
+
+    line.change.hidden = line.editing;
+    line.input.hidden = !line.editing;
+    line.save.hidden = !line.editing;
+    line.cancel.hidden = !line.editing;
+    line.change.disabled = refused !== undefined;
+    line.change.title = refused ?? CRANK_ADVICE;
+    line.input.disabled = line.saving;
+    line.save.disabled = line.saving;
+    setText(line.save, line.saving ? 'Saving…' : 'Save');
+
+    const parts = [describeCrankLength(crank)];
+    if (line.result) parts.push(line.result);
+    else if (refused) parts.push(refused);
+    setText(line.text, parts.join(' · '));
+    setClass(line.root, 'calibration-error', line.failed);
   }
 
   private zeroAction(device: Device): void {
@@ -563,6 +673,7 @@ export class DevicesView {
       row.action.disabled = device.status === 'connecting';
       this.renderCalibration(device, row, snapshot.speed);
       this.renderZero(device, row);
+      this.renderCrank(device, row);
     }
 
     setText(this.simButton, this.simulatorActive()

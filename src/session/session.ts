@@ -11,6 +11,7 @@ import type { Sample } from './metrics';
 import { SPIN_DOWN_IDLE, isActive, spinDownReduce, type SpinDownEvent, type SpinDownState } from './spin-down';
 import { createZeroMemory, type ZeroMemory } from '../devices/zero-memory';
 import { ZERO_IDLE, isZeroing, zeroReduce, type ZeroEvent, type ZeroState } from './power-zero';
+import { parseCrankLength } from './crank-length';
 
 export type SessionState = 'idle' | 'running' | 'paused' | 'finished';
 export type RideMode = 'erg' | 'free';
@@ -154,6 +155,7 @@ const WAIT_FOR_ZERO = 'Wait for the power meter to finish zeroing';
 const FINISH_TO_ZERO = 'Finish the ride first to zero';
 const WAIT_FOR_SPIN_DOWN = 'Wait for the trainer calibration to end';
 const ANOTHER_ZEROING = 'Another power meter is zeroing';
+const FINISH_TO_SET_CRANK = 'Finish the ride first to change it';
 const CALIBRATING_SECONDS = 5;
 
 interface RunningTotals { power: number; powerCount: number; hr: number; hrCount: number; }
@@ -457,9 +459,15 @@ export class Session extends Emitter<SessionEvents> {
   /** Why no power meter can be zeroed now, or undefined when one can. A meter
    *  expects still cranks, so never with a ride or a spin-down going. */
   get whyNoZero(): string | undefined {
-    if (this.state === 'running' || this.state === 'paused') return FINISH_TO_ZERO;
+    return this.whyNotStill(FINISH_TO_ZERO)
+      ?? (isZeroing(this.zeroState) ? ANOTHER_ZEROING : undefined);
+  }
+
+  /** The bike must be still for a meter's own procedures: no ride, and no
+   *  spin-down spinning the cranks. `riding` is the reason for the first. */
+  private whyNotStill(riding: string): string | undefined {
+    if (this.state === 'running' || this.state === 'paused') return riding;
     if (isActive(this.spinDown)) return WAIT_FOR_SPIN_DOWN;
-    if (isZeroing(this.zeroState)) return ANOTHER_ZEROING;
     return undefined;
   }
 
@@ -515,6 +523,34 @@ export class Session extends Emitter<SessionEvents> {
       this.zeroWatch = [];
     }
     this.emit('zeroing', next);
+  }
+
+  // ---- a power meter's crank length -----------------------------------------
+
+  /** Why no crank length can be changed now, or undefined when it can. The
+   *  standard asks for the bike to be still, and a zero expects still cranks. */
+  get whyNoCrankChange(): string | undefined {
+    return this.whyNotStill(FINISH_TO_SET_CRANK)
+      ?? (isZeroing(this.zeroState) ? WAIT_FOR_ZERO : undefined);
+  }
+
+  /**
+   * Write a crank length into a connected meter and read it back. Takes the
+   * rider's entry, so nothing out of range ever reaches the meter. Resolves
+   * with what was sent and what the meter now reports; rejects with the
+   * reason it was not done. Quick, and blocks nothing else, so unlike a zero
+   * it keeps no state here: the row shows the result.
+   */
+  async changeCrankLength(deviceId: string, entry: string | number): Promise<{ sent: number; reported?: number }> {
+    const refused = this.whyNoCrankChange;
+    if (refused) throw new Error(refused);
+    const meter = this.devices.find(deviceId);
+    const crank = meter?.crank;
+    if (!meter || !crank || meter.status !== 'connected') throw new Error('This power meter has no crank length to set');
+    const parsed = parseCrankLength(String(entry));
+    if ('error' in parsed) throw new Error(parsed.error);
+    const reported = await crank.set(parsed.mm);
+    return { sent: parsed.mm, reported };
   }
 
   // ---- workout -------------------------------------------------------------

@@ -69,6 +69,20 @@ export interface PowerMeterZero {
   start(): Promise<{ offset?: number }>;
 }
 
+/** A power meter's crank length, which it keeps itself. Present only on
+ *  meters that say it can be read and set. */
+export interface PowerMeterCrank {
+  /** the last length read from the meter, mm; undefined until read, or if it would not say */
+  readonly lengthMm: number | undefined;
+  /** true while the read after connecting is out */
+  readonly reading: boolean;
+  /** the meter measures torque, so its power does not use the length */
+  readonly torqueBased: boolean;
+  /** Write a length, then read it back. Resolves with what the meter now
+   *  reports (undefined if the read-back failed); rejects with the reason. */
+  set(mm: number): Promise<number | undefined>;
+}
+
 export interface Device {
   readonly id: string;
   readonly label: string;
@@ -76,6 +90,7 @@ export interface Device {
   readonly transport: 'mock' | 'ble';
   readonly control?: TrainerControl;
   readonly zero?: PowerMeterZero;
+  readonly crank?: PowerMeterCrank;
   status: DeviceStatus;
   battery?: number;
   connect(): Promise<void>;

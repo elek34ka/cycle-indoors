@@ -161,6 +161,8 @@ export interface CyclingPowerFeatures {
   enhancedOffsetCompensation: boolean;
   /** bit 16: what the meter measures, which sets the offset's unit */
   measurementContext: 'force' | 'torque';
+  /** bit 12: the crank length can be read and set (0x04 / 0x05) */
+  crankLengthAdjustment: boolean;
 }
 
 /** Cycling Power Feature (0x2A65), a uint32 of flags. Bit numbers are from
@@ -171,6 +173,7 @@ export function parseCyclingPowerFeature(view: DataView): CyclingPowerFeatures {
     offsetCompensation: bit(flags, 9),
     enhancedOffsetCompensation: bit(flags, 19),
     measurementContext: bit(flags, 16) ? 'torque' : 'force',
+    crankLengthAdjustment: bit(flags, 12),
   };
 }
 

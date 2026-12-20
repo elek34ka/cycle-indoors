@@ -2,6 +2,8 @@ import type { ControlPointIO } from './ftms-control';
 
 /** Cycling Power Control Point (0x2A66) opcodes this app sends. CPS 1.1. */
 export const CPS_OPCODE = {
+  setCrankLength: 0x04,
+  requestCrankLength: 0x05,
   startOffsetCompensation: 0x0c,
   startEnhancedOffsetCompensation: 0x10,
   responseCode: 0x20,
@@ -22,6 +24,8 @@ const RESULT_TEXT: Record<number, string> = {
 };
 
 const OPCODE_TEXT: Record<number, string> = {
+  [CPS_OPCODE.setCrankLength]: 'set crank length',
+  [CPS_OPCODE.requestCrankLength]: 'request crank length',
   [CPS_OPCODE.startOffsetCompensation]: 'offset compensation',
   [CPS_OPCODE.startEnhancedOffsetCompensation]: 'enhanced offset compensation',
 };
@@ -43,6 +47,17 @@ export function encodeOffsetCompensation(enhanced: boolean): Uint8Array {
   return Uint8Array.of(enhanced
     ? CPS_OPCODE.startEnhancedOffsetCompensation
     : CPS_OPCODE.startOffsetCompensation);
+}
+
+/** Ask for the crank length the meter uses. */
+export function encodeRequestCrankLength(): Uint8Array {
+  return Uint8Array.of(CPS_OPCODE.requestCrankLength);
+}
+
+/** Set the crank length: UINT16 in half-millimetres (CPS 3.4.2.4). */
+export function encodeSetCrankLength(mm: number): Uint8Array {
+  const half = Math.max(0, Math.min(0xffff, Math.round(mm * 2)));
+  return Uint8Array.of(CPS_OPCODE.setCrankLength, half & 0xff, half >> 8);
 }
 
 export interface CpsResponse {
@@ -81,6 +96,13 @@ export function offsetOf(response: CpsResponse): number | undefined {
   const raw = p.getUint16(0, true);
   if (raw === OFFSET_NOT_AVAILABLE) return undefined;
   return response.requestOpcode === CPS_OPCODE.startEnhancedOffsetCompensation ? raw : p.getInt16(0, true);
+}
+
+/** The crank length in a successful Request Crank Length response, in mm
+ *  (UINT16 at 1/2 mm, CPS 3.4.2.5). Undefined when absent. */
+export function crankLengthOf(response: CpsResponse): number | undefined {
+  if (!response.ok || response.parameters.byteLength < 2) return undefined;
+  return response.parameters.getUint16(0, true) / 2;
 }
 
 /** Why a zero failed, in the rider's words. Only the enhanced procedure says
@@ -122,24 +144,26 @@ export class CyclingPowerControlPoint {
 
   /**
    * Send a command and wait for its answer. Resolves with `undefined` when the
-   * meter never answers; rejects when the write itself fails.
+   * meter never answers; rejects when the write itself fails. `timeoutMs`
+   * overrides the default wait, so a quick exchange does not hold the queue
+   * for as long as a zero may.
    */
-  request(bytes: Uint8Array): Promise<CpsResponse | undefined> {
+  request(bytes: Uint8Array, timeoutMs = this.timeoutMs): Promise<CpsResponse | undefined> {
     const opcode = bytes[0];
-    const task = () => this.transfer(bytes, opcode);
+    const task = () => this.transfer(bytes, opcode, timeoutMs);
     const result = this.chain.then(task, task);
     this.chain = result.then(() => undefined, () => undefined);
     return result;
   }
 
   /** Must only be called from inside the chain. */
-  private async transfer(bytes: Uint8Array, opcode: number): Promise<CpsResponse | undefined> {
+  private async transfer(bytes: Uint8Array, opcode: number, timeoutMs: number): Promise<CpsResponse | undefined> {
     const waiter = new Promise<CpsResponse | undefined>((resolve) => {
       const timer = setTimeout(() => {
         if (this.pending?.opcode !== opcode) return;
         this.pending = undefined;
         resolve(undefined);
-      }, this.timeoutMs) as unknown as number;
+      }, timeoutMs) as unknown as number;
       this.pending = { opcode, settle: resolve, timer };
     });
     try {

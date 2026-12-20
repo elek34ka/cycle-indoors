@@ -76,14 +76,20 @@ does not exist in Safari or Firefox, and it only runs over `https` or on
   the offset the meter reported and how far it moved since the last zero,
   and says "Not zeroed today" until it has been zeroed that day. The last
   zero is remembered per meter in this browser, like Cadence only.
+- **A power meter's crank length**, on its row, for meters that let it be
+  read and set: shown when it connects, and changed between rides by
+  writing the new length into the meter, which is read back to confirm. The
+  app stores nothing; the length lives in the meter. A meter that measures
+  torque (spider, axle) says its power does not depend on it.
 - **Bluetooth log**: with Debug tools on in Settings, you can download every
   packet exchanged, to diagnose a misbehaving trainer.
 - A **simulated trainer and strap** for trying the app without hardware. They
   are off by default, so invented numbers are never mistaken for a sensor.
   A **simulated power meter** can be added beside them, on its own button,
-  to try Cadence only, zeroing and the power comparison; it reads a few
-  percent below the simulated trainer, zeroes with a made-up offset, and is
-  not kept after a reload.
+  to try Cadence only, zeroing, crank length and the power comparison; it
+  reads a few percent below the simulated trainer, zeroes with a made-up
+  offset, starts at a 172.5 mm crank length, and is not kept after a
+  reload.
 
 ### Routes
 

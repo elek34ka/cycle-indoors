@@ -3,7 +3,8 @@ import { clamp } from '../core/format';
 import { settings } from '../core/settings';
 import { DEFAULT_BIKE, kph, speedForPower } from './physics';
 import type {
-  Device, DeviceRole, DeviceStatus, PowerMeterZero, SimulationParams, Telemetry, TrainerControl,
+  Device, DeviceRole, DeviceStatus, PowerMeterCrank, PowerMeterZero, SimulationParams, Telemetry,
+  TrainerControl,
 } from './types';
 
 const TICK_MS = 250;
@@ -187,12 +188,32 @@ const METER_EVERY = 4;
  *  changes no reading: it is there so zeroing can be tried without hardware. */
 const METER_ZERO_BASE = 512;
 const METER_ZERO_SPREAD = 4;
+/** The simulated meter's crank length when the page loads, mm. */
+const METER_CRANK_MM = 172.5;
 
 export class MockPowerMeter extends MockDevice {
   private ticks = 0;
   private power = { sum: 0, count: 0 };
   /** how long a simulated zero takes; tests shorten it */
   zeroDelayMs = 1500;
+  /** how long a simulated crank length change takes; tests shorten it */
+  crankDelayMs = 300;
+  private crankMm = METER_CRANK_MM;
+
+  /** A crank length that is kept for the page's life and changes no reading. */
+  readonly crank: PowerMeterCrank = (() => {
+    const meter = this;
+    return {
+      get lengthMm() { return meter.crankMm; },
+      reading: false,
+      torqueBased: false,
+      async set(mm: number) {
+        await new Promise((resolve) => setTimeout(resolve, meter.crankDelayMs));
+        meter.crankMm = Math.round(mm * 2) / 2;
+        return meter.crankMm;
+      },
+    };
+  })();
 
   readonly zero: PowerMeterZero = {
     start: async () => {
