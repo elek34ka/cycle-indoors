@@ -115,6 +115,14 @@ export interface KnownDevice {
   kind: Exclude<PairKind, 'any'>;
   /** a power meter the rider uses for its cadence alone */
   cadenceOnly?: true;
+  /** a power meter's last successful zero */
+  zero?: RememberedZero;
+}
+
+/** When a power meter was last zeroed (epoch ms), and the offset it reported. */
+export interface RememberedZero {
+  at: number;
+  offset?: number;
 }
 
 /** The browser's id from either it or the hub's `ble:` id. */
@@ -133,13 +141,15 @@ function writeKnown(list: KnownDevice[]): void {
 
 /**
  * The list with `record` as the entry for its id. Picking the same device
- * from the chooser again keeps what the rider chose for it (Cadence only):
- * only Forget clears that.
+ * from the chooser again keeps what the rider chose for it (Cadence only)
+ * and its last zero: only Forget clears those.
  */
 export function rememberIn(list: readonly KnownDevice[], record: KnownDevice): KnownDevice[] {
   const previous = list.find((d) => d.id === record.id);
   const next: KnownDevice = { id: record.id, name: record.name, kind: record.kind };
   if (record.cadenceOnly ?? previous?.cadenceOnly) next.cadenceOnly = true;
+  const zero = record.zero ?? previous?.zero;
+  if (zero) next.zero = zero;
   return [...list.filter((d) => d.id !== record.id), next];
 }
 
@@ -162,6 +172,17 @@ export function setCadenceOnly(id: string, on: boolean): void {
     const { cadenceOnly: _, ...rest } = d;
     return on ? { ...rest, cadenceOnly: true as const } : rest;
   }));
+}
+
+/** A power meter's last successful zero in this browser, if any. */
+export function lastZero(id: string): RememberedZero | undefined {
+  return readKnown().find((d) => d.id === btId(id))?.zero;
+}
+
+/** Remember a zero. A device this browser does not know (the simulated
+ *  meter) is ignored, as `setCadenceOnly` ignores it. */
+export function rememberZero(id: string, zero: RememberedZero): void {
+  writeKnown(readKnown().map((d) => (d.id === btId(id) ? { ...d, zero } : d)));
 }
 
 /** The hub restriction a device's remembered choice asks for. Both places

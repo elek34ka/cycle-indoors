@@ -71,13 +71,19 @@ does not exist in Safari or Firefox, and it only runs over `https` or on
 - **Reconnects on its own** after a dropped link, and pushes the current target
   to the trainer again.
 - **Spin-down calibration** for trainers that support it, from the Devices tab.
+- **Zero a power meter** (offset compensation) from its row on the Devices
+  tab, when the meter says it supports it, between rides only. The row shows
+  the offset the meter reported and how far it moved since the last zero,
+  and says "Not zeroed today" until it has been zeroed that day. The last
+  zero is remembered per meter in this browser, like Cadence only.
 - **Bluetooth log**: with Debug tools on in Settings, you can download every
   packet exchanged, to diagnose a misbehaving trainer.
 - A **simulated trainer and strap** for trying the app without hardware. They
   are off by default, so invented numbers are never mistaken for a sensor.
   A **simulated power meter** can be added beside them, on its own button,
-  to try Cadence only and the power comparison; it reads a few percent
-  below the simulated trainer and is not kept after a reload.
+  to try Cadence only, zeroing and the power comparison; it reads a few
+  percent below the simulated trainer, zeroes with a made-up offset, and is
+  not kept after a reload.
 
 ### Routes
 
@@ -179,8 +185,8 @@ reloading the page loses an unsaved ride.
 ## Not here yet
 
 Ride persistence across a reload, full ride history, calendar scheduling of
-plans, accounts, uploads to anything but Strava, power meter zero-offset
-calibration, and virtual gears or steering.
+plans, accounts, uploads to anything but Strava, and virtual gears or
+steering.
 
 ## Layout
 
@@ -192,11 +198,11 @@ src/
   activity/    track and course model, GPX and FIT activity read/write,
                elevation smoothing, Strava client
   session/     the ride engine (state machine, recorder, trainer commands),
-               metrics, spin-down calibration
+               metrics, spin-down calibration, power meter zeroing
   devices/     Device/TrainerControl interfaces, hub, physics, simulated rider,
                power comparison (trainer vs power meter)
   devices/ble/ Web Bluetooth: parsers, GATT transport with reconnect, pairing,
-               FTMS control point, Bluetooth log
+               FTMS and Cycling Power control points, Bluetooth log
   ui/          app shell, ride view, graphs, mini map, summary, settings,
                devices, route smoother, power comparison, Library, Route 3D
                preview window

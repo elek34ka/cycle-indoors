@@ -14,6 +14,7 @@ import {
 import type { Device } from '../devices/types';
 import { session } from '../session/session';
 import { describeSpinDown, isActive } from '../session/spin-down';
+import { NOT_ZEROED_TODAY, ZERO_ADVICE, describeZero, isZeroing, zeroedToday } from '../session/power-zero';
 import { clear, el, qs, setClass, setText, toast } from './dom';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -54,6 +55,8 @@ interface Row {
   calibrationButton: HTMLButtonElement;
   /** the Cadence only checkbox, on a power meter's row */
   cadenceOnly: HTMLInputElement | null;
+  /** zeroing, on a power meter's row */
+  zero: { root: HTMLElement; text: HTMLElement; button: HTMLButtonElement } | null;
 }
 
 /** A device that reports power and is not the trainer: what Cadence only is for. */
@@ -86,6 +89,7 @@ export class DevicesView {
     hub.on('telemetry', () => this.renderChips(false));
     // Calibration steps should not wait for the next refresh to show.
     session.on('calibration', () => this.refreshLive());
+    session.on('zeroing', () => this.refreshLive());
     session.on('state', () => this.refreshLive());
     window.setInterval(() => this.refreshLive(), LIVE_REFRESH_MS);
     this.syncRows();
@@ -395,7 +399,15 @@ export class DevicesView {
     // Bluetooth meter's choice is remembered (setCadenceOnly ignores others).
     let use: HTMLElement | null = null;
     let cadenceOnly: HTMLInputElement | null = null;
+    let zero: Row['zero'] = null;
     if (isPowerMeter(device)) {
+      // Built for every power meter; shown only while it can be zeroed.
+      const text = el('span', { class: 'calibration-text' });
+      const button = el('button', { class: 'btn btn-small' }) as HTMLButtonElement;
+      button.addEventListener('click', () => this.zeroAction(device));
+      const root = el('div', { class: 'calibration zero' }, [button, text]);
+      root.hidden = true;
+      zero = { root, text, button };
       const input = el('input', { type: 'checkbox' }) as HTMLInputElement;
       cadenceOnly = input;
       input.checked = isCadenceOnly(device.id);
@@ -417,12 +429,48 @@ export class DevicesView {
         detail,
         live,
         use,
+        zero?.root ?? null,
         calibration,
       ]),
       el('div', { class: 'device-row-actions' }, buttons),
     ]);
     this.list.append(root);
-    return { root, sub, live, detail, action, calibration, calibrationText, calibrationButton, cadenceOnly };
+    return { root, sub, live, detail, action, calibration, calibrationText, calibrationButton, cadenceOnly, zero };
+  }
+
+  private zeroAction(device: Device): void {
+    const state = session.zeroing;
+    if (state.phase !== 'idle' && !isZeroing(state) && state.deviceId === device.id) session.dismissZero();
+    else session.zero(device.id).catch((err) => toast((err as Error).message, 'error'));
+  }
+
+  /** A connected power meter that says it can zero, and any meter whose zero
+   *  result is still on screen. One zero at a time across all meters. */
+  private renderZero(device: Device, row: Row): void {
+    const zero = row.zero;
+    if (!zero) return;
+    const state = session.zeroing;
+    const mine = state.phase !== 'idle' && state.deviceId === device.id;
+    const offered = device.status === 'connected' && device.zero !== undefined;
+    zero.root.hidden = !offered && !mine;
+    if (zero.root.hidden) return;
+
+    setClass(zero.root, 'calibration-ok', mine && state.phase === 'succeeded');
+    setClass(zero.root, 'calibration-error', mine && state.phase === 'failed');
+    if (mine) {
+      const running = isZeroing(state);
+      setText(zero.button, running ? 'Zeroing…' : 'Dismiss');
+      zero.button.disabled = running;
+      zero.button.title = '';
+      setText(zero.text, describeZero(state));
+      return;
+    }
+    const refused = session.whyNoZero;
+    setText(zero.button, 'Zero');
+    zero.button.disabled = refused !== undefined;
+    zero.button.title = refused ?? ZERO_ADVICE;
+    const today = zeroedToday(session.lastZeroOf(device.id), new Date());
+    setText(zero.text, refused ?? (today ? '' : NOT_ZEROED_TODAY));
   }
 
   private calibrationAction(): void {
@@ -446,13 +494,12 @@ export class DevicesView {
     setClass(row.calibration, 'calibration-error', phase === 'failed');
 
     if (phase === 'idle') {
-      const allowed = session.canCalibrate;
+      const refused = session.whyNoCalibration;
       setText(row.calibrationButton, 'Calibrate');
-      row.calibrationButton.disabled = !allowed;
-      row.calibrationButton.title = allowed
-        ? 'Spin-down calibration: speed up, then coast while the trainer measures itself'
-        : 'Finish the ride first';
-      setText(row.calibrationText, allowed ? '' : 'Finish the ride first to calibrate');
+      row.calibrationButton.disabled = refused !== undefined;
+      row.calibrationButton.title = refused
+        ?? 'Spin-down calibration: speed up, then coast while the trainer measures itself';
+      setText(row.calibrationText, refused ?? '');
       return;
     }
     row.calibrationButton.disabled = false;
@@ -515,6 +562,7 @@ export class DevicesView {
       setClass(row.action, 'btn-primary', device.status !== 'connected' && device.status !== 'connecting');
       row.action.disabled = device.status === 'connecting';
       this.renderCalibration(device, row, snapshot.speed);
+      this.renderZero(device, row);
     }
 
     setText(this.simButton, this.simulatorActive()
@@ -562,6 +610,7 @@ function describe(device: Device): string {
   }
   if (device instanceof BlePowerMeter || device instanceof BleSpeedCadenceSensor) {
     const parts: string[] = [];
+    if (device instanceof BlePowerMeter && device.zero) parts.push('zero offset supported');
     if (device.reportsCadence) parts.push('reports crank revolutions');
     if (device.reportsWheel) parts.push(`wheel ${settings.current.wheelCircumference} mm`);
     return parts.join(' · ');

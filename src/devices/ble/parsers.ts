@@ -154,6 +154,26 @@ export function parseCyclingPower(view: DataView): CyclingPowerMeasurement {
   return out;
 }
 
+export interface CyclingPowerFeatures {
+  /** bit 9: Start Offset Compensation (0x0C) works */
+  offsetCompensation: boolean;
+  /** bit 19: Start Enhanced Offset Compensation (0x10) works */
+  enhancedOffsetCompensation: boolean;
+  /** bit 16: what the meter measures, which sets the offset's unit */
+  measurementContext: 'force' | 'torque';
+}
+
+/** Cycling Power Feature (0x2A65), a uint32 of flags. Bit numbers are from
+ *  CPS 1.1 and the GATT Specification Supplement. */
+export function parseCyclingPowerFeature(view: DataView): CyclingPowerFeatures {
+  const flags = view.byteLength >= 4 ? view.getUint32(0, true) : 0;
+  return {
+    offsetCompensation: bit(flags, 9),
+    enhancedOffsetCompensation: bit(flags, 19),
+    measurementContext: bit(flags, 16) ? 'torque' : 'force',
+  };
+}
+
 export interface CscMeasurement { wheel?: RevolutionData; crank?: RevolutionData; }
 
 /** CSC Measurement (0x2A5B). Both event times are 1/1024 s here. */

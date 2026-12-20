@@ -2,7 +2,9 @@ import { Emitter } from '../core/pubsub';
 import { clamp } from '../core/format';
 import { settings } from '../core/settings';
 import { DEFAULT_BIKE, kph, speedForPower } from './physics';
-import type { Device, DeviceRole, DeviceStatus, SimulationParams, Telemetry, TrainerControl } from './types';
+import type {
+  Device, DeviceRole, DeviceStatus, PowerMeterZero, SimulationParams, Telemetry, TrainerControl,
+} from './types';
 
 const TICK_MS = 250;
 /** How quickly simulated legs converge on the ERG target. */
@@ -181,10 +183,24 @@ const METER_OFFSET = -2;
 /** Rig ticks per meter report: about once a second, like a crank-based
  *  meter, against the trainer's four. */
 const METER_EVERY = 4;
+/** A made-up zero offset, a little different each time. It means nothing and
+ *  changes no reading: it is there so zeroing can be tried without hardware. */
+const METER_ZERO_BASE = 512;
+const METER_ZERO_SPREAD = 4;
 
 export class MockPowerMeter extends MockDevice {
   private ticks = 0;
   private power = { sum: 0, count: 0 };
+  /** how long a simulated zero takes; tests shorten it */
+  zeroDelayMs = 1500;
+
+  readonly zero: PowerMeterZero = {
+    start: async () => {
+      await new Promise((resolve) => setTimeout(resolve, this.zeroDelayMs));
+      const jitter = Math.round(noise(METER_ZERO_SPREAD + 0.49));
+      return { offset: METER_ZERO_BASE + Math.max(-METER_ZERO_SPREAD, Math.min(METER_ZERO_SPREAD, jitter)) };
+    },
+  };
 
   constructor(rig: MockRig) {
     super('mock-meter', 'Simulated power meter', ['power', 'cadence'], rig);

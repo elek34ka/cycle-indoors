@@ -61,12 +61,21 @@ export interface TrainerSpinDown {
   end?(): void;
 }
 
+/** Zeroing a power meter (offset compensation). Present only on meters that
+ *  say they can. */
+export interface PowerMeterZero {
+  /** Ask the meter to zero itself. Resolves with the offset it reported, if
+   *  any; rejects with the reason when it refuses or never answers. */
+  start(): Promise<{ offset?: number }>;
+}
+
 export interface Device {
   readonly id: string;
   readonly label: string;
   readonly roles: readonly DeviceRole[];
   readonly transport: 'mock' | 'ble';
   readonly control?: TrainerControl;
+  readonly zero?: PowerMeterZero;
   status: DeviceStatus;
   battery?: number;
   connect(): Promise<void>;

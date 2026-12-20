@@ -4,6 +4,19 @@ import { CHARACTERISTIC, SERVICE } from './uuids';
 import { bleLog, type BleLogKind } from './log';
 import { parseUtf8 } from './parsers';
 
+/** Write to a control point. Prefers an acknowledged write: an
+ *  unacknowledged one can be dropped silently. */
+export async function writeAcknowledged(
+  characteristic: BluetoothRemoteGATTCharacteristic,
+  bytes: Uint8Array,
+): Promise<void> {
+  if (typeof characteristic.writeValueWithResponse === 'function') {
+    await characteristic.writeValueWithResponse(bytes as unknown as BufferSource);
+  } else {
+    await characteristic.writeValue(bytes as unknown as BufferSource);
+  }
+}
+
 /** Backoff schedule for getting a dropped sensor back, in milliseconds.
  *  A trainer that browns out mid-interval should come back on its own. */
 const RETRY_DELAYS = [700, 1500, 3000, 6000, 10000, 20000, 30000];

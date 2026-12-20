@@ -9,6 +9,8 @@ import type { Telemetry } from '../devices/types';
 import { segmentAt, targetRatioAt, type Segment, type Workout } from '../workout/types';
 import type { Sample } from './metrics';
 import { SPIN_DOWN_IDLE, isActive, spinDownReduce, type SpinDownEvent, type SpinDownState } from './spin-down';
+import { createZeroMemory, type ZeroMemory } from '../devices/zero-memory';
+import { ZERO_IDLE, isZeroing, zeroReduce, type ZeroEvent, type ZeroState } from './power-zero';
 
 export type SessionState = 'idle' | 'running' | 'paused' | 'finished';
 export type RideMode = 'erg' | 'free';
@@ -84,6 +86,7 @@ type SessionEvents = {
   message: string;
   finished: SessionSnapshot;
   calibration: SpinDownState;
+  zeroing: ZeroState;
 };
 
 /** Collapses rapid target changes into at most one trainer write per interval.
@@ -143,6 +146,14 @@ const WORKOUT_DONE_SECONDS = 12;
 /** Most spin-downs take 20–40 s; past this, the trainer is not going to answer. */
 export const SPIN_DOWN_TIMEOUT_MS = 90_000;
 const CALIBRATING_MESSAGE = 'Calibration in progress — finish or cancel it first';
+/** A meter that has not answered by now never will (the ATT transaction timeout). */
+export const ZERO_TIMEOUT_MS = 30_000;
+const ZEROING_MESSAGE = 'A power meter is zeroing — wait for it to finish';
+const FINISH_TO_CALIBRATE = 'Finish the ride first to calibrate';
+const WAIT_FOR_ZERO = 'Wait for the power meter to finish zeroing';
+const FINISH_TO_ZERO = 'Finish the ride first to zero';
+const WAIT_FOR_SPIN_DOWN = 'Wait for the trainer calibration to end';
+const ANOTHER_ZEROING = 'Another power meter is zeroing';
 const CALIBRATING_SECONDS = 5;
 
 interface RunningTotals { power: number; powerCount: number; hr: number; hrCount: number; }
@@ -196,6 +207,10 @@ export class Session extends Emitter<SessionEvents> {
   /** bumped per calibration, so a slow answer to an abandoned one is ignored */
   private spinDownRun = 0;
   private spinDownWatch: (() => void)[] = [];
+  private zeroState: ZeroState = ZERO_IDLE;
+  /** bumped per zero, so a slow answer to an abandoned one is ignored */
+  private zeroRun = 0;
+  private zeroWatch: (() => void)[] = [];
   startedAt: Date | undefined;
   /** set once the rider has downloaded this ride, so it can be discarded safely */
   exported = false;
@@ -205,6 +220,9 @@ export class Session extends Emitter<SessionEvents> {
     private readonly spinDownTimeoutMs = SPIN_DOWN_TIMEOUT_MS,
     /** the session's clock in ms; tests pass a fake one to skip time without waiting */
     private readonly now: () => number = () => performance.now(),
+    /** where each power meter's last zero is kept */
+    private readonly zeroMemory: ZeroMemory = createZeroMemory(),
+    private readonly zeroTimeoutMs = ZERO_TIMEOUT_MS,
   ) {
     super();
     this.commands = new CommandQueue(500, this.now);
@@ -358,9 +376,17 @@ export class Session extends Emitter<SessionEvents> {
 
   get calibration(): SpinDownState { return this.spinDown; }
 
-  /** Whether the trainer can be calibrated now, or why not. */
+  /** Whether the trainer can be calibrated now. */
   get canCalibrate(): boolean {
-    return (this.state === 'idle' || this.state === 'finished') && !isActive(this.spinDown);
+    return this.whyNoCalibration === undefined;
+  }
+
+  /** Why a spin-down cannot start now, or undefined when it can. */
+  get whyNoCalibration(): string | undefined {
+    if (this.state === 'running' || this.state === 'paused') return FINISH_TO_CALIBRATE;
+    if (isZeroing(this.zeroState)) return WAIT_FOR_ZERO;
+    if (isActive(this.spinDown)) return 'Calibration is already running';
+    return undefined;
   }
 
   /**
@@ -371,8 +397,8 @@ export class Session extends Emitter<SessionEvents> {
    * later on the 'calibration' event.
    */
   async calibrate(): Promise<void> {
-    if (this.state === 'running' || this.state === 'paused') throw new Error('Finish the ride first');
-    if (isActive(this.spinDown)) throw new Error('Calibration is already running');
+    const refused = this.whyNoCalibration;
+    if (refused) throw new Error(refused);
     const trainer = this.devices.trainer;
     const spinDown = this.devices.control?.spinDown;
     if (!trainer || !spinDown) throw new Error('This trainer cannot be calibrated');
@@ -424,6 +450,73 @@ export class Session extends Emitter<SessionEvents> {
     this.emit('calibration', next);
   }
 
+  // ---- zeroing a power meter -------------------------------------------------
+
+  get zeroing(): ZeroState { return this.zeroState; }
+
+  /** Why no power meter can be zeroed now, or undefined when one can. A meter
+   *  expects still cranks, so never with a ride or a spin-down going. */
+  get whyNoZero(): string | undefined {
+    if (this.state === 'running' || this.state === 'paused') return FINISH_TO_ZERO;
+    if (isActive(this.spinDown)) return WAIT_FOR_SPIN_DOWN;
+    if (isZeroing(this.zeroState)) return ANOTHER_ZEROING;
+    return undefined;
+  }
+
+  get canZero(): boolean { return this.whyNoZero === undefined; }
+
+  /** The last successful zero of a meter, for the row's "today" hint. */
+  lastZeroOf(deviceId: string) { return this.zeroMemory.get(deviceId); }
+
+  /**
+   * Zero a connected power meter. Only between rides, one meter at a time.
+   * Resolves once it has started; the result arrives on the 'zeroing' event.
+   */
+  async zero(deviceId: string): Promise<void> {
+    const refused = this.whyNoZero;
+    if (refused) throw new Error(refused);
+    const meter = this.devices.find(deviceId);
+    const zero = meter?.zero;
+    if (!meter || !zero || meter.status !== 'connected') throw new Error('This power meter cannot be zeroed');
+
+    const run = ++this.zeroRun;
+    this.applyZero({ type: 'requested', deviceId });
+    const timer = window.setTimeout(() => this.applyZero({ type: 'timeout' }), this.zeroTimeoutMs);
+    this.zeroWatch = [
+      () => clearTimeout(timer),
+      meter.onStatus((status) => {
+        if (status !== 'connected') this.applyZero({ type: 'disconnected' });
+      }),
+    ];
+
+    try {
+      const { offset } = await zero.start();
+      if (run !== this.zeroRun || !isZeroing(this.zeroState)) return;
+      const previous = this.zeroMemory.get(deviceId)?.offset;
+      this.zeroMemory.set(deviceId, offset === undefined ? { at: Date.now() } : { at: Date.now(), offset });
+      this.applyZero({ type: 'answered', offset, previous });
+    } catch (err) {
+      if (run === this.zeroRun) this.applyZero({ type: 'refused', reason: (err as Error).message });
+    }
+  }
+
+  /** Clear a finished zero's result from the meter's row. */
+  dismissZero(): void {
+    this.applyZero({ type: 'dismissed' });
+  }
+
+  private applyZero(event: ZeroEvent): void {
+    const next = zeroReduce(this.zeroState, event);
+    if (next === this.zeroState) return;
+    const was = isZeroing(this.zeroState);
+    this.zeroState = next;
+    if (was && !isZeroing(next)) {
+      this.zeroWatch.forEach((stop) => stop());
+      this.zeroWatch = [];
+    }
+    this.emit('zeroing', next);
+  }
+
   // ---- workout -------------------------------------------------------------
 
   loadWorkout(workout: Workout | undefined): void {
@@ -445,10 +538,14 @@ export class Session extends Emitter<SessionEvents> {
   start(): void {
     if (this.state === 'running') return;
     // A target sent now would land in the middle of the trainer's spin-down.
-    if (isActive(this.spinDown)) {
-      this.message = CALIBRATING_MESSAGE;
+    // A meter zeroing expects still cranks; a ride would spoil the zero.
+    const busy = isActive(this.spinDown) ? CALIBRATING_MESSAGE
+      : isZeroing(this.zeroState) ? ZEROING_MESSAGE
+      : undefined;
+    if (busy) {
+      this.message = busy;
       this.messageUntil = this.now() + CALIBRATING_SECONDS * 1000;
-      this.emit('message', CALIBRATING_MESSAGE);
+      this.emit('message', busy);
       return;
     }
     if (this.state === 'finished' || this.state === 'idle') this.resetRide();

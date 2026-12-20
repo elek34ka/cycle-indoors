@@ -1,5 +1,5 @@
 import {
-  parseCsc, parseCyclingPower, parseFitnessMachineFeature, parseHeartRate,
+  parseCsc, parseCyclingPower, parseCyclingPowerFeature, parseFitnessMachineFeature, parseHeartRate,
   parseIndoorBikeData, parseSupportedPowerRange, parseUtf8,
 } from '../src/devices/ble/parsers';
 import { CrankCadenceTracker, WheelSpeedTracker } from '../src/devices/ble/revolutions';
@@ -135,6 +135,22 @@ suite('Cycling Power Measurement (0x2A63)', () => {
     kitchenSink.accumulatedEnergy === 42, String(kitchenSink.accumulatedEnergy));
 });
 
+suite('Cycling Power Feature (0x2A65)', () => {
+  const none = parseCyclingPowerFeature(dv(...u32(0)));
+  check('no zeroing without its bits', !none.offsetCompensation && !none.enhancedOffsetCompensation);
+  check('force is the default context', none.measurementContext === 'force');
+  check('bit 9 is offset compensation', parseCyclingPowerFeature(dv(...u32(1 << 9))).offsetCompensation);
+  const enhanced = parseCyclingPowerFeature(dv(...u32(1 << 19)));
+  check('bit 19 is enhanced offset compensation',
+    enhanced.enhancedOffsetCompensation && !enhanced.offsetCompensation);
+  check('bit 16 is the torque context', parseCyclingPowerFeature(dv(...u32(1 << 16))).measurementContext === 'torque');
+  // bits 8 (indicator) and 20 (distributed system) are neighbours, not zeroing
+  const neighbours = parseCyclingPowerFeature(dv(...u32((1 << 8) | (1 << 20))));
+  check('neighbouring bits do not count', !neighbours.offsetCompensation && !neighbours.enhancedOffsetCompensation);
+  const short = parseCyclingPowerFeature(dv(0xff, 0xff));
+  check('a short packet advertises nothing', !short.offsetCompensation && !short.enhancedOffsetCompensation);
+});
+
 suite('cadence from crank revolutions', () => {
   const tracker = new CrankCadenceTracker();
   check('the first event cannot give a cadence', tracker.update({ revolutions: 10, time: 1000 }, 0) === undefined);
@@ -257,6 +273,15 @@ suite('a meter\'s Cadence only choice survives re-pairing', () => {
   check('and takes the new name', a?.name === 'Meter A (renamed)');
   check('the other meter keeps its own', repaired.find((d) => d.id === 'b')?.cadenceOnly === undefined);
   check('one record per device', repaired.filter((d) => d.id === 'a').length === 1);
+
+  const zeroed: KnownDevice[] = [
+    { id: 'a', name: 'Meter A', kind: 'power', zero: { at: 1000, offset: 405 } },
+    { id: 'b', name: 'Meter B', kind: 'power' },
+  ];
+  const again = rememberIn(zeroed, { id: 'a', name: 'Meter A', kind: 'power' });
+  check('re-pairing keeps the last zero', again.find((d) => d.id === 'a')?.zero?.offset === 405,
+    JSON.stringify(again));
+  check('the other meter has none', again.find((d) => d.id === 'b')?.zero === undefined);
 
   const added = rememberIn(repaired, { id: 'c', name: 'Meter C', kind: 'power' });
   check('a new device does not inherit it', added.find((d) => d.id === 'c')?.cadenceOnly === undefined);

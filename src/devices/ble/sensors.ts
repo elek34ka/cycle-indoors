@@ -1,7 +1,15 @@
 import { settings } from '../../core/settings';
-import { BleDevice } from './ble-device';
+import type { PowerMeterZero } from '../types';
+import { BleDevice, writeAcknowledged } from './ble-device';
 import { BODY_SENSOR_LOCATION, CHARACTERISTIC, SERVICE } from './uuids';
-import { parseCsc, parseCyclingPower, parseHeartRate } from './parsers';
+import {
+  parseCsc, parseCyclingPower, parseCyclingPowerFeature, parseHeartRate, type CyclingPowerFeatures,
+} from './parsers';
+import {
+  CyclingPowerControlPoint, NO_ANSWER, cpsOpcodeName, encodeOffsetCompensation, failureReason,
+  offsetOf, parseCpsResponse,
+} from './cps-control';
+import { bleLog } from './log';
 import { CrankCadenceTracker, WheelSpeedTracker } from './revolutions';
 
 export class BleHeartRateMonitor extends BleDevice {
@@ -37,6 +45,21 @@ export class BlePowerMeter extends BleDevice {
   private wheel = new WheelSpeedTracker(2048);
   reportsCadence = false;
   reportsWheel = false;
+  features: CyclingPowerFeatures | undefined;
+  hasControlPoint = false;
+  private controlPoint: CyclingPowerControlPoint | undefined;
+
+  private readonly zeroApi: PowerMeterZero = {
+    start: async () => {
+      const point = this.controlPoint;
+      if (!point) throw new Error(`${this.label} has no control point`);
+      const enhanced = this.features?.enhancedOffsetCompensation === true;
+      const response = await point.request(encodeOffsetCompensation(enhanced));
+      if (!response) throw new Error(NO_ANSWER);
+      if (!response.ok) throw new Error(failureReason(response));
+      return { offset: offsetOf(response) };
+    },
+  };
 
   constructor(bt: BluetoothDevice) {
     super(bt, bt.name ?? 'Power meter', ['power', 'cadence', 'speed']);
@@ -66,6 +89,58 @@ export class BlePowerMeter extends BleDevice {
       },
     );
     if (!subscribed) throw new Error('This device has no Cycling Power Measurement characteristic');
+
+    this.controlPoint = undefined;
+    this.hasControlPoint = false;
+    const feature = await this.readOnce(server, SERVICE.cyclingPower, CHARACTERISTIC.cyclingPowerFeature);
+    this.features = feature ? parseCyclingPowerFeature(feature) : undefined;
+    await this.setUpControl(server);
+  }
+
+  /** Offered only to a meter that says it can zero and has somewhere to be
+   *  told to, so the row never shows a Zero that can only fail. */
+  get zero(): PowerMeterZero | undefined {
+    const f = this.features;
+    return this.controlPoint && (f?.offsetCompensation || f?.enhancedOffsetCompensation)
+      ? this.zeroApi
+      : undefined;
+  }
+
+  private async setUpControl(server: BluetoothRemoteGATTServer): Promise<void> {
+    const characteristic = await this.getCharacteristic(
+      server, SERVICE.cyclingPower, CHARACTERISTIC.cyclingPowerControlPoint,
+    );
+    if (!characteristic) return;
+    this.hasControlPoint = true;
+    const point = new CyclingPowerControlPoint({
+      write: (bytes) => {
+        bleLog.record({
+          device: this.label, kind: 'write', uuid: CHARACTERISTIC.cyclingPowerControlPoint,
+          bytes, note: cpsOpcodeName(bytes[0]),
+        });
+        return writeAcknowledged(characteristic, bytes);
+      },
+    });
+    // Indications first: a meter refuses a control-point write until they
+    // are on. A meter that will not indicate still reads power, so this must
+    // not fail the connection; it just cannot be zeroed.
+    try {
+      await this.notifyOn(
+        server, SERVICE.cyclingPower, CHARACTERISTIC.cyclingPowerControlPoint,
+        (view) => point.onIndication(view),
+        {
+          kind: 'response',
+          note: (view) => {
+            const response = parseCpsResponse(view);
+            return response && `${cpsOpcodeName(response.requestOpcode)}: ${response.text}`;
+          },
+        },
+      );
+    } catch (err) {
+      console.warn(`${this.label}: control point indications refused`, err);
+      return;
+    }
+    this.controlPoint = point;
   }
 }
 

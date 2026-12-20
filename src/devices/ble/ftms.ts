@@ -1,6 +1,6 @@
 import { Emitter } from '../../core/pubsub';
 import type { SimulationParams, SpinDownSignal, TrainerControl, TrainerSpinDown } from '../types';
-import { BleDevice } from './ble-device';
+import { BleDevice, writeAcknowledged } from './ble-device';
 import {
   CONTROL_OPCODE, FtmsControlPoint, encodeSimulation, encodeSpinDown, encodeStopOrPause,
   encodeTargetPower, opcodeName, parseControlResponse, parseSpinDownTargets,
@@ -51,15 +51,6 @@ const SPIN_DOWN_TEXT: Record<SpinDownSignal, string> = {
   error: 'spin-down failed',
   controlLost: 'control permission lost',
 };
-
-async function write(characteristic: BluetoothRemoteGATTCharacteristic, bytes: Uint8Array): Promise<void> {
-  // Prefer an acknowledged write: an unacknowledged one can be dropped silently.
-  if (typeof characteristic.writeValueWithResponse === 'function') {
-    await characteristic.writeValueWithResponse(bytes as unknown as BufferSource);
-  } else {
-    await characteristic.writeValue(bytes as unknown as BufferSource);
-  }
-}
 
 /** A trainer speaking the standard Fitness Machine Service: reads its data and
  *  drives its brake in ERG or simulation mode. */
@@ -171,7 +162,7 @@ export class FtmsTrainer extends BleDevice {
           device: this.label, kind: 'write', uuid: CHARACTERISTIC.fitnessMachineControlPoint,
           bytes, note: opcodeName(bytes[0]),
         });
-        return write(characteristic, bytes);
+        return writeAcknowledged(characteristic, bytes);
       },
     });
     this.controlPoint = point;

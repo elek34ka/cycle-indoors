@@ -25,6 +25,7 @@ export const CHARACTERISTIC = {
   // Cycling Power Service
   cyclingPowerMeasurement: 0x2a63,
   cyclingPowerFeature: 0x2a65,
+  cyclingPowerControlPoint: 0x2a66,
   // Cycling Speed and Cadence Service
   cscMeasurement: 0x2a5b,
   cscFeature: 0x2a5c,
