@@ -34,6 +34,9 @@ does not exist in Safari or Firefox, and it only runs over `https` or on
 - **Virtual shifting** (Settings, off by default): 24 gears while riding a
   gradient, on any FTMS trainer with an ordinary cassette. No Cog and no
   shifter needed. See [Virtual shifting](#virtual-shifting).
+- **Phone remote**: press **Phone** on the ride screen and scan the code to
+  shift, change ERG bias, pause, lap and finish from your phone. See
+  [Phone remote](#phone-remote).
 - **The workout ending does not end the ride.** It hands over to free riding
   until you press Finish.
 - **The clock only moves forward.** Only next block (`▶|`) and `+30s` move it,
@@ -201,6 +204,28 @@ sprocket, such as 34/17 or 50/17.
 With shifting on and no route loaded, speed comes from your power, because the
 flywheel's speed no longer matches the gear you are riding.
 
+### Phone remote
+
+Press **Phone** on the ride screen and scan the QR code with the phone's
+camera. A page with large buttons opens; there is nothing to install, and it
+works on iPhone and Android, because only the laptop uses Bluetooth.
+
+- **− / +** shift gears while a virtual gear is in use, and change bias by 1%
+  in an ERG block. The phone names which. Otherwise they are off and say why.
+- **Pause / Resume**, **Lap**, and **Finish**, which must be held for 1.5 s.
+  After a finished ride, the next one is started on the laptop.
+- The phone shows the gear or bias, the target and the ride timer, and keeps
+  its screen on while the page is open.
+
+Both devices need internet. If the connection drops, the ride and the laptop's
+own controls carry on, both sides reconnect by themselves, and taps that arrive
+more than 2 seconds late are dropped. One phone works at a time. Anyone with
+the link can press those buttons, until you press **Disconnect** or close the
+tab.
+
+The Phone button appears only where the remote service is set up
+([docs/deploy.md](docs/deploy.md#phone-remote)).
+
 ### Version
 
 The bottom of the Settings tab shows the app's version, such as `beta 0.5.0`,
@@ -209,9 +234,13 @@ lives in `package.json`.
 
 ## What leaves the browser
 
-Nothing, unless you send a ride to Strava or make a backup. A Strava upload
+Nothing, unless you send a ride to Strava, make a backup or connect a phone. A Strava upload
 goes through the app's relay (`relay/`), which passes the `.fit` and your
-Strava access token on to Strava and keeps neither. Settings are kept
+Strava access token on to Strava and keeps neither. A connected
+phone and the laptop talk through the app's remote service (`remote/`): button
+presses one way; the ride's state, gear or bias, target and timer the other.
+No power, heart rate or position is sent, and the service stores and logs
+nothing. Settings are kept
 in `localStorage`, and My library, done marks and the ride log in IndexedDB.
 **The ride itself lives only in memory** until you download or upload it, so
 reloading the page loses an unsaved ride.
@@ -249,8 +278,11 @@ src/
   library/     Library entries, search and filters, the IndexedDB store
   ride-log/    the ride log's entry for a finished ride
   backup/      recovery key, encryption, the profile, the vault client
+  remote/      phone remote: messages, connection, the laptop's end, the
+               phone's page (its own small app, from remote.html)
 public/        copied verbatim into the build: strava-callback.html
 relay/         Strava relay (tokens and forwarded API calls), a Cloudflare Worker
+remote/        phone remote service, a Cloudflare Worker; stores nothing
 vault/         encrypted backup store, a Cloudflare Worker over a private R2 bucket
 scripts/       test runner, catalog build/sync
 tests/         Node-run suites, including full app boots in jsdom
@@ -270,8 +302,8 @@ samples/       a workout and a route to try the loaders on
 
 ## Documentation
 
-- [docs/deploy.md](docs/deploy.md): the Strava relay and the backup
-  vault (what they do, and how to deploy them).
+- [docs/deploy.md](docs/deploy.md): the Strava relay, the backup vault and
+  the phone remote (what they do, and how to deploy them).
 - [docs/catalog.md](docs/catalog.md): the content catalog, covering the
   `content/` layout, training plans as folders, and publishing to R2.
 - [docs/testing.md](docs/testing.md): what each test suite covers.

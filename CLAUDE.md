@@ -201,6 +201,16 @@ pair precisely so the drawing code and the hit test cannot drift apart.
   the public catalog bucket.** Never point the vault at the catalog bucket,
   and never give it r2.dev access. `vault/` is a separate Worker from
   `relay/`, which stays stateless.
+- **A phone's command names a result, never a button** (`gear+`, `pause`; no
+  "plus" or "toggle"), so one that crosses a block change does nothing instead
+  of the wrong thing. `applyCommand` (`src/remote/host.ts`) is the only place a
+  command becomes a `Session` call; add new ones there and to `COMMANDS`.
+- **Never compare the laptop's and the phone's clocks.** A command echoes the
+  laptop's own timestamp plus the time the phone waited (`commandAge`).
+- **`src/remote/protocol.ts` is bundled into the `remote/` Worker too**: it
+  must import nothing, and a change to it means deploying the Worker first. The
+  room must not use storage or logs, and `src/remote/main.ts` must never pull
+  in `session/` or `devices/` (`tests/startup-bundle.test.ts`).
 - **Reading from an R2 bucket that does not exist returns `403: Forbidden`**,
   not a 404 (confirmed 2026-10-25: the same login read fine once the bucket
   was created). A 403 can also mean a login without R2 access. A missing *object* is "The

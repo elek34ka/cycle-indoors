@@ -50,5 +50,10 @@ export default defineConfig({
   plugins: [localCatalog()],
   server: { host: '127.0.0.1', port: 5173, open: false },
   preview: { host: '127.0.0.1', port: 4173 },
-  build: { target: 'es2022', sourcemap: true },
+  build: {
+    target: 'es2022',
+    sourcemap: true,
+    // remote.html is the phone's page, a small app of its own
+    rollupOptions: { input: { main: resolve('index.html'), remote: resolve('remote.html') } },
+  },
 });

@@ -37,11 +37,21 @@ const threeD = inputs.filter((path) => /src\/scene\/|route-scene-view|node_modul
 suite('startup loads nothing of the 3D view', () => {
   check('the app entry was bundled', entry !== undefined && inputs.some((path) => path.endsWith('src/ui/app.ts')));
   check('no 3D module is in what startup loads', threeD.length === 0, threeD.slice(0, 5).join(', '));
+  check('nor the QR code library', !inputs.some((path) => path.includes('node_modules/qrcode-generator/')));
   const lazy = Object.keys(outputs).filter((name) => !startup.has(name))
     .flatMap((name) => Object.keys(outputs[name].inputs));
   check('the 3D view is still there, behind import()',
     lazy.some((path) => path.endsWith('src/ui/route-scene-view.ts'))
       && lazy.some((path) => path.includes('node_modules/three/')));
+});
+
+const phone = await build({
+  entryPoints: ['src/remote/main.ts'], bundle: true, format: 'esm', platform: 'browser', write: false,
+  metafile: true, logLevel: 'silent', loader: { '.css': 'empty' },
+});
+suite('the phone\'s page is its own small app', () => {
+  const heavy = Object.keys(phone.metafile.inputs).filter((path) => /session\/|devices\/|leaflet|three/.test(path));
+  check('nothing of the ride engine is in it', heavy.length === 0, heavy.join(', '));
 });
 
 report();

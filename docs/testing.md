@@ -70,6 +70,12 @@ real ride or a failed upload.
   the summary's values, a route ride, time in zones against the rider's zones,
   the stats image's contents, the standard zones, which bounds are allowed,
   and saved zones checked on load.
+- **remote-protocol**, **remote-worker**: the phone remote's messages, that
+  nothing unknown or private gets through, and the room: who gets in, one
+  phone at a time, Disconnect.
+- **remote-host**, **remote-phone**: which command does what in which part of a
+  ride, late taps dropped, reconnecting, a ride that outlives the connection,
+  the held Finish, and no connection before Phone is pressed.
 - **wake-lock**: the screen lock is taken again on return to the tab.
 - **mini-map**, **route-preview-map**: the map appears with a route, does not
   move while the rider is in its dead zone, catches up outside it, asks for

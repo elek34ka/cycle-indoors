@@ -1,3 +1,5 @@
+import type { RemoteHost } from '../remote/host';
+import { openPhoneDialog } from './phone-dialog';
 import { hhmmss, int, dec, mmss } from '../core/format';
 import { settings } from '../core/settings';
 import { hrZoneColor, riderZones, zoneForPower } from '../core/zones';
@@ -197,6 +199,8 @@ export class RideView {
     private onFinished: (snapshot: SessionSnapshot) => void,
     /** where files the rider loads are kept; none in some tests */
     private personal?: PersonalLibrary,
+    /** the phone remote; none where its service is not set up */
+    private remote?: RemoteHost,
   ) {
     this.messageNode = qs('#graph-message');
     this.intervalBar = qs('#interval-bar');
@@ -351,6 +355,8 @@ export class RideView {
       el('label', { text: 'Sim legs' }), legs, legsReadout,
     ]);
 
+    const phone = this.remote && this.buildPhoneButton(this.remote);
+
     this.controls.append(
       el('div', { class: 'group' }, [this.startBtn, finish, lap]),
       el('div', { class: 'group' }, [el('label', { text: 'Mode' }), modeToggle]),
@@ -362,9 +368,22 @@ export class RideView {
         el('button', { class: 'btn btn-small', text: '+30s', on: { click: () => session.seek(30) } }),
         el('button', { class: 'btn btn-small', text: '▶|', title: 'Next block', on: { click: () => session.skipToNextBlock() } }),
       ]),
+      phone ? el('div', { class: 'group' }, [phone]) : '',
       el('div', { class: 'spacer' }),
       this.legsGroup,
     );
+  }
+
+  /** Lit while a phone is connected. */
+  private buildPhoneButton(remote: RemoteHost): HTMLButtonElement {
+    const button = el('button', { class: 'btn', dataset: { role: 'phone' }, on: { click: () => openPhoneDialog(remote) } });
+    const show = () => {
+      setText(button, remote.phone ? 'Phone ✓' : 'Phone');
+      button.title = remote.phone ? 'A phone is connected' : 'Control the ride from your phone';
+    };
+    show();
+    remote.on('change', show);
+    return button;
   }
 
   /** Folds the workout/route panel away so the ride gets the whole width. */

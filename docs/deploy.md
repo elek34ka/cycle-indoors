@@ -1,7 +1,7 @@
 # Server-side pieces
 
-The app is a static site. Two small Cloudflare Workers sit beside it: the
-Strava relay and the backup vault. Each is deployed on its own, from
+The app is a static site. Three small Cloudflare Workers sit beside it: the
+Strava relay, the backup vault and the phone remote. Each is deployed on its own, from
 its own folder, and neither is needed to run the app locally.
 
 ## Strava relay
@@ -147,3 +147,62 @@ To check a deploy, a made-up token must come back as `404 no backup`:
 curl https://<vault-url>/v1/backup -H "Origin: http://127.0.0.1:5173" \
      -H "Authorization: Bearer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 ```
+
+## Phone remote
+
+`remote/src/index.ts` is a third Cloudflare Worker. Two browsers cannot reach
+each other directly, so the laptop and the phone both connect to it, and a
+Durable Object per room passes messages between them.
+
+```
+laptop ── WebSocket, host.<code> ───▶ ┌──────┐ ◀─── WebSocket, phone.<code> ── phone
+laptop ◀── gear+ bias- pause lap … ── │ room │ ── state, gear, target, timer ──▶ phone
+                                      └──────┘
+```
+
+- **The code is the access control.** 128 random bits, made on the laptop. The
+  QR code holds it in the link's fragment, and both pages send it as a
+  WebSocket subprotocol, so it is in no URL that a server logs. A room without
+  a laptop in it does nothing.
+- **Nothing is stored or logged.** Messages are rebuilt from their known fields
+  and passed on; anything else is dropped. Limits: 512 characters a message, 20
+  messages a second per connection, 60 new connections a minute per client IP.
+- **One laptop and one phone.** A newcomer replaces the earlier one.
+- **Origin allow-list** (`APP_ORIGINS` in `remote/wrangler.toml`), as in the
+  relay.
+- **Free plan.** The sockets hibernate, so an idle room costs nothing, and the
+  state is sent only when it changes. Durable Objects on the free plan must be
+  the SQLite kind, although nothing is written.
+
+The app's side is `src/remote/`, and `src/remote/protocol.ts` is shared with
+the Worker. Its `config.ts` holds the address; while that is empty there is no
+Phone button.
+
+### Deploying it
+
+```sh
+cd remote
+npm install                                    # wrangler, kept out of the app's dependencies
+npx wrangler login
+npm run deploy
+```
+
+Then put the deployed URL into `DEFAULT_REMOTE_URL` in `src/remote/config.ts`.
+Deploy the Worker **before** an app build that uses it, and again whenever
+`src/remote/protocol.ts` changes.
+
+To check a deploy, a plain request must be refused for not being a WebSocket,
+and one from another site for its origin:
+
+```sh
+curl -i https://<remote-url>/v1/room -H "Origin: http://127.0.0.1:5173"   # → 426
+curl -i https://<remote-url>/v1/room -H "Origin: https://example.com"     # → 403
+```
+
+Locally, `npm run dev` in `remote/` serves it on `:8787`, and
+`VITE_REMOTE_URL=http://127.0.0.1:8787 npm run dev` points the app at it. Open
+the link in a second browser window: a phone cannot reach `127.0.0.1` on the
+laptop, so a real phone is tried on the deployed site.
+
+**Rolling back** means setting `DEFAULT_REMOTE_URL` back to `''`, which hides
+the button. There is nothing stored to clean up.

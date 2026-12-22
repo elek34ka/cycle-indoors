@@ -9,6 +9,8 @@ import { session } from '../session/session';
 import { CatalogClient } from '../catalog/client';
 import { openLibraryStore, type LibraryStore } from '../library/db';
 import { PersonalLibrary } from '../library/personal';
+import { REMOTE_URL } from '../remote/config';
+import { RemoteHost } from '../remote/host';
 import { DevicesView } from './devices-view';
 import { LibraryView } from './library-view';
 import { RideView } from './ride-view';
@@ -32,6 +34,8 @@ export interface BootOptions {
   backup?: (personal: PersonalLibrary) => Backup;
   /** the 3D view's renderer; tests pass a stand-in, since jsdom has no WebGL */
   sceneRenderer?: RendererLoader;
+  /** the phone remote; tests pass one over a stand-in link */
+  remote?: RemoteHost;
 }
 
 export function bootApp(options: BootOptions = {}): void {
@@ -39,7 +43,7 @@ export function bootApp(options: BootOptions = {}): void {
   startTheme(document, settings, typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : undefined);
   // Opens in the background: nothing at boot waits for IndexedDB.
   const personal = new PersonalLibrary(options.store ?? openLibraryStore());
-  const rideView = new RideView((snapshot) => showSummary(snapshot, personal), personal);
+  const rideView = new RideView((snapshot) => showSummary(snapshot, personal), personal, options.remote ?? browserRemote());
   buildSettingsView();
   buildStravaPanel();
   buildBackupPanel(options.backup?.(personal) ?? browserBackup(personal, settings));
@@ -89,6 +93,13 @@ export function bootApp(options: BootOptions = {}): void {
       e.returnValue = '';
     }
   });
+}
+
+/** The phone remote, where its service is set up. It connects to nothing until
+ *  the rider presses Phone. */
+function browserRemote(): RemoteHost | undefined {
+  if (!REMOTE_URL) return undefined;
+  return new RemoteHost({ session, url: REMOTE_URL, page: location.href, storage: sessionStorage });
 }
 
 /**

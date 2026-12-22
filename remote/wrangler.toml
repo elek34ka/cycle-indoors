@@ -1,0 +1,26 @@
+name = "cycle-indoors-remote"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+
+[vars]
+# Browser Origin headers are scheme + host + port; the Pages subpath is never part of them.
+APP_ORIGINS = "https://elek34ka.github.io,http://127.0.0.1:5173,http://localhost:5173"
+
+# One object per room code. It stores nothing; the free plan only offers the
+# SQLite-backed kind.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+# New connections per client IP, per 60 s. A page reconnecting backs off to one per 10 s.
+[[ratelimits]]
+name = "CONNECT_LIMITER"
+namespace_id = "1003"
+simple = { limit = 60, period = 60 }
+
+[observability]
+enabled = false

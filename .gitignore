@@ -18,3 +18,5 @@ vault/.wrangler
 content/
 # Built catalog (npm run catalog:build), published to R2, not committed
 .catalog/
+# Phone remote: Wrangler state
+remote/.wrangler
