@@ -1,6 +1,9 @@
 import { settings, type Settings, type ThemeChoice } from '../core/settings';
 import { versionLabel } from '../core/version';
 import { el, qs, toast } from './dom';
+import {
+  CHAINRING_TEETH, GEAR_COUNT, SPROCKET_TEETH, nearestGear, realRatio, validTeeth,
+} from '../session/gears';
 import { buildZoneEditor } from './zone-editor';
 
 interface ToggleSpec { key: keyof Settings; label: string; hint: string; }
@@ -26,7 +29,61 @@ const TOGGLES: ToggleSpec[] = [
     label: 'Route 3D preview',
     hint: 'Off by default. Offers 3D view on Library routes. Turning it off closes an open 3D view.',
   },
+  {
+    key: 'virtualShifting',
+    label: 'Virtual shifting',
+    hint: 'Off by default. 24 gears by changing the brake while riding a gradient, with the chain left on one real gear.',
+  },
 ];
+
+const TEETH = [
+  { key: 'chainringTeeth', label: 'Chainring', range: CHAINRING_TEETH },
+  { key: 'sprocketTeeth', label: 'Sprocket', range: SPROCKET_TEETH },
+] as const;
+
+/** The real gear virtual shifting works from, shown while it is on. */
+function buildGearFields(): HTMLElement {
+  const fields = TEETH.map(({ key, label, range }) => {
+    const input = el('input', {
+      type: 'number', min: String(range.min), max: String(range.max), step: '1', dataset: { teeth: key },
+    }) as HTMLInputElement;
+    input.addEventListener('change', () => {
+      const text = input.value.trim();
+      const value = text === '' ? null : Number(text);
+      if (value !== null && !validTeeth(value, range)) {
+        toast(`${label} must be a whole number between ${range.min} and ${range.max}`, 'error');
+        show();
+        return;
+      }
+      settings.patch({ [key]: value } as Partial<Settings>);
+    });
+    return { key, input, node: el('div', { class: 'field' }, [
+      el('label', { text: label }), input, el('div', { class: 'suffix', text: 'teeth' }),
+    ]) };
+  });
+  const status = el('p', { class: 'hint', dataset: { role: 'gear-status' } });
+  const block = el('div', {}, [
+    el('p', { class: 'hint', text: 'The gear your chain is on. Leave it there while you ride: a real shift changes every virtual gear.' }),
+    el('div', { class: 'field-grid' }, fields.map((f) => f.node)),
+    status,
+  ]);
+
+  const show = () => {
+    const { virtualShifting, chainringTeeth, sprocketTeeth } = settings.current;
+    block.style.display = virtualShifting ? '' : 'none';
+    for (const { key, input } of fields) input.value = String(settings.current[key] ?? '');
+    const ratio = realRatio(chainringTeeth, sprocketTeeth);
+    if (ratio !== undefined) {
+      status.textContent = `${chainringTeeth}/${sprocketTeeth} = ${ratio.toFixed(2)}, starts in gear ${nearestGear(ratio)} of ${GEAR_COUNT}.`;
+    } else {
+      const missing = [chainringTeeth === null ? 'chainring' : null, sprocketTeeth === null ? 'sprocket' : null].filter(Boolean);
+      status.textContent = `Enter the ${missing.join(' and ')} teeth to start shifting.`;
+    }
+  };
+  show();
+  settings.on('change', show);
+  return block;
+}
 
 const THEMES: { value: ThemeChoice; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -135,6 +192,7 @@ export function buildSettingsView(): void {
     ]));
   }
   host.append(toggles);
+  host.append(buildGearFields());
 
   host.append(el('div', { class: 'summary-actions' }, [
     el('button', {

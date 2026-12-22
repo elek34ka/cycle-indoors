@@ -94,6 +94,12 @@ pair precisely so the drawing code and the hit test cannot drift apart.
   `Sample.speed` are the virtual speed from power + route gradient
   (`stepSpeed` in `physics.ts`). `live.speed` is still the raw sensor value.
   Read `snapshot.speed` for anything the rider sees or the FIT records.
+- **`effectiveGrade` is the road, not what the trainer is sent.** In a virtual
+  gear the session sends `brakeGrade` (`src/session/gears.ts`) instead, worked
+  out from the gear and cadence; the screen shows the road's. It undoes the
+  trainer's own sum, so it and the 0x11 command must share `SIM_CRR`/`SIM_CW`.
+  Whether a gear is in force is decided once, by `snapshot.gear`. With shifting
+  on, speed comes from power even without a route.
 - **FTMS Indoor Bike Data bit 0 is inverted** — "More Data": instantaneous
   speed is present when the bit is *clear*. A test packet got this wrong before
   the parser did.

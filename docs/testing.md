@@ -47,6 +47,9 @@ real ride or a failed upload.
 - **ride-targets**, **ride-controls**: ERG overrides, the next block ending
   them, the override recorded, free riding at a gradient, Follow route, and
   the watts field refusing what is out of range.
+- **gears**, **virtual-shifting**, **shifting-controls**: the crank power in a
+  virtual gear equals the virtual bike's, what each shift sends the trainer
+  and when nothing is sent, and shifting by button and key.
 - **workout-navigation**: the workout clock moves only forward.
 - **physics**, **virtual-speed**: speed settles where the steady-state model
   says, and on a climb the virtual speed is what the rider sees and the FIT

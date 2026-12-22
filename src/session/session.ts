@@ -12,6 +12,7 @@ import { SPIN_DOWN_IDLE, isActive, spinDownReduce, type SpinDownEvent, type Spin
 import { createZeroMemory, type ZeroMemory } from '../devices/zero-memory';
 import { ZERO_IDLE, isZeroing, zeroReduce, type ZeroEvent, type ZeroState } from './power-zero';
 import { parseCrankLength } from './crank-length';
+import { GEAR_COUNT, GEAR_RATIOS, SIM_CRR, SIM_CW, brakeGrade, flywheelSpeed, nearestGear, realRatio } from './gears';
 
 export type SessionState = 'idle' | 'running' | 'paused' | 'finished';
 export type RideMode = 'erg' | 'free';
@@ -19,6 +20,11 @@ export type RideMode = 'erg' | 'free';
 export type ControlMode = 'power' | 'grade';
 /** In free riding, whether the rider holds a gradient or a power of their choosing. */
 export type FreeTarget = 'grade' | 'power';
+
+/** Below this the rider is coasting or stopping, not pedalling a gear. */
+const MIN_PEDALLING_RPM = 30;
+/** Seconds: one rpm of jitter moves the brake by ~0.3 % in the hardest gears. */
+const CADENCE_TAU = 2;
 
 /** Typed power targets, watts. Below 25 W a trainer cannot hold anything useful. */
 export const MIN_TARGET_WATTS = 25;
@@ -57,14 +63,16 @@ export interface SessionSnapshot {
   avgHeartRate?: number;
   lapAvgPower?: number;
   lapAvgHeartRate?: number;
-  /** km/h, like Telemetry.speed. On a loaded route this is the virtual speed
-   *  from power and the route's gradient, not what the trainer reports. */
+  /** km/h, like Telemetry.speed. On a loaded route, or with virtual shifting
+   *  on, this is the virtual speed from power and gradient, not what the
+   *  trainer reports. */
   speed?: number;
   distance: number;
   ergBias: number;
   /** the gradient the rider dialled in */
   grade: number;
-  /** the gradient actually sent to the trainer (the course's, when following one) */
+  /** the road's gradient being ridden (the course's, when following one). In a
+   *  virtual gear the trainer is sent another one: see brakeGradeFor. */
   effectiveGrade: number;
   followCourse: boolean;
   /** the workout has run out and the ride has carried on as a free ride */
@@ -74,6 +82,9 @@ export interface SessionSnapshot {
   /** false when no connected trainer accepts commands — ERG is then advisory */
   canControlTrainer: boolean;
   coursePosition?: CoursePosition;
+  /** the virtual gear in force; absent while shifting is off or not set up,
+   *  watts are held, or no trainer can be controlled */
+  gear?: { number: number; count: number; ratio: number };
   message?: string;
   samples: readonly Sample[];
   laps: readonly Lap[];
@@ -171,7 +182,7 @@ export class Session extends Emitter<SessionEvents> {
   private workout: Workout | undefined;
   private elapsed = 0;
   private distance = 0;
-  /** m/s along the loaded route; undefined until the next frame seeds it */
+  /** m/s from power, on a route or with virtual shifting; undefined until the next frame seeds it */
   private virtualSpeed: number | undefined;
   private ergBias = 1;
   private grade = 0;
@@ -198,6 +209,12 @@ export class Session extends Emitter<SessionEvents> {
   private hadControl = false;
   private lastTargetSent: number | undefined;
   private lastGradeSent: number | undefined;
+  /** the virtual gear, from 1; undefined until the real gear is known */
+  private gear: number | undefined;
+  /** the shifting settings the gear was last matched to */
+  private gearSetup = '';
+  /** rpm over a few seconds of pedalling; undefined until some is reported */
+  private pedalCadence: number | undefined;
   private messageUntil = 0;
   private message: string | undefined;
   private firedEvents = new Set<number>();
@@ -231,6 +248,8 @@ export class Session extends Emitter<SessionEvents> {
     // Sensor notifications keep arriving in a hidden tab, where frames stop
     // and timers are throttled, so each one also moves the ride along.
     this.unsubscribe.push(this.devices.on('telemetry', (t) => { this.live = t; this.advance(); }));
+    this.syncGear();
+    this.unsubscribe.push(settings.on('change', () => this.syncGear()));
     // A new or removed route restarts the virtual speed from what the sensors say.
     courseStore.on('course', (course) => {
       this.virtualSpeed = undefined;
@@ -257,6 +276,7 @@ export class Session extends Emitter<SessionEvents> {
     const effectiveMode: RideMode = this.mode === 'free' || complete ? 'free' : (segment?.mode ?? 'free');
     const coursePosition = courseStore.current?.at(this.distance);
     const courseGrade = this.follow ? coursePosition?.gradient : undefined;
+    const controlMode = this.controlMode(effectiveMode);
 
     return {
       state: this.state,
@@ -271,7 +291,7 @@ export class Session extends Emitter<SessionEvents> {
       segmentRemaining: segment ? Math.max(0, segment.start + segment.duration - this.elapsed) : 0,
       nextSegment: next,
       targetPower: this.targetPower(),
-      controlMode: this.controlMode(effectiveMode),
+      controlMode,
       blockOverride: this.activeOverride()?.watts,
       freeTarget: this.freeTarget,
       freePower: this.freePower,
@@ -293,6 +313,9 @@ export class Session extends Emitter<SessionEvents> {
       exported: this.exported,
       canControlTrainer: this.devices.control !== undefined,
       coursePosition,
+      gear: controlMode === 'grade' && this.shiftingRatio() !== undefined && this.gear !== undefined
+        ? { number: this.gear, count: GEAR_COUNT, ratio: GEAR_RATIOS[this.gear - 1] }
+        : undefined,
       message: this.message,
       samples: this.samples,
       laps: this.laps,
@@ -332,32 +355,101 @@ export class Session extends Emitter<SessionEvents> {
     return Math.round(ratio * ftp * this.ergBias);
   }
 
-  /** km/h: the virtual speed on a route, the sensors' speed otherwise. */
+  /** km/h: the virtual speed on a route or when shifting, the sensors' otherwise. */
   private currentSpeed(): number | undefined {
-    if (courseStore.current && this.virtualSpeed !== undefined) return this.virtualSpeed * 3.6;
+    if (this.virtualSpeed !== undefined && (courseStore.current || this.shiftingRatio() !== undefined)) return this.virtualSpeed * 3.6;
     return this.live.speed;
   }
 
   /**
    * Speed over the next dt seconds, in km/h. On a route it comes from power and
    * the gradient under the wheels, in every mode, so climbs are ridden at
-   * climbing speed even when ERG holds the brake at a flat-road target. Nothing
-   * here is sent to the trainer.
+   * climbing speed even when ERG holds the brake at a flat-road target. With
+   * virtual shifting on it comes from power without a route too, because the
+   * flywheel only knows the real gear. Nothing here is sent to the trainer.
    */
   private advanceSpeed(dt: number): number {
     const course = courseStore.current;
-    if (!course) {
+    if (!course && this.shiftingRatio() === undefined) {
       this.virtualSpeed = undefined;
       return this.live.speed ?? 0;
     }
     const { riderWeight, bikeWeight } = settings.current;
+    const grade = course ? course.at(this.distance).gradient : this.dialledGrade();
     this.virtualSpeed = stepSpeed(
       this.virtualSpeed ?? (this.live.speed ?? 0) / 3.6,
       this.live.power ?? 0,
       dt,
-      { ...DEFAULT_BIKE, mass: riderWeight + bikeWeight, grade: course.at(this.distance).gradient },
+      { ...DEFAULT_BIKE, mass: riderWeight + bikeWeight, grade },
     );
     return this.virtualSpeed * 3.6;
+  }
+
+  /** The gradient ridden without a route: the slider's, or flat while watts are held. */
+  private dialledGrade(): number {
+    const held = this.ergSegment() !== undefined || this.freeTarget === 'power';
+    return held ? 0 : this.grade;
+  }
+
+  // ---- virtual gears --------------------------------------------------------
+
+  /** The real gear's ratio while virtual shifting can work: switched on, both
+   *  tooth counts entered, and a trainer that takes commands. */
+  private shiftingRatio(): number | undefined {
+    const { virtualShifting, chainringTeeth, sprocketTeeth } = settings.current;
+    if (!virtualShifting || this.devices.control === undefined) return undefined;
+    return realRatio(chainringTeeth, sprocketTeeth);
+  }
+
+  /** Follow the shifting settings: between rides a new real gear starts in the
+   *  virtual gear nearest to it; mid-ride the rider's gear stays. */
+  private syncGear(): void {
+    const { virtualShifting, chainringTeeth, sprocketTeeth } = settings.current;
+    const setup = `${virtualShifting} ${chainringTeeth}/${sprocketTeeth}`;
+    if (setup === this.gearSetup) return;
+    this.gearSetup = setup;
+    const real = realRatio(chainringTeeth, sprocketTeeth);
+    const riding = this.state === 'running' || this.state === 'paused';
+    if (real !== undefined && (this.gear === undefined || !riding)) this.gear = nearestGear(real);
+    if (this.state === 'running') this.pushTrainerCommand(true);
+    this.emit('tick', this.snapshot);
+  }
+
+  /** One gear harder (1) or easier (-1). Does nothing at either end, or while
+   *  no virtual gear is in force. */
+  shift(step: 1 | -1): void {
+    const gear = this.snapshot.gear;
+    if (!gear) return;
+    const next = clamp(gear.number + step, 1, GEAR_COUNT);
+    if (next === gear.number) return;
+    this.gear = next;
+    // Paused, the brake is released; resuming sends the gradient for this gear.
+    if (this.state === 'running') this.pushTrainerCommand(true);
+    this.emit('tick', this.snapshot);
+  }
+
+  /** Average the cadence the brake follows. Coasting keeps the last value, so
+   *  the brake does not let go between pedal strokes. */
+  private trackCadence(dt: number): void {
+    const cadence = this.live.cadence;
+    if (cadence === undefined) { this.pedalCadence = undefined; return; }
+    if (cadence < MIN_PEDALLING_RPM) return;
+    this.pedalCadence = this.pedalCadence === undefined
+      ? cadence
+      : this.pedalCadence + (cadence - this.pedalCadence) * (1 - Math.exp(-dt / CADENCE_TAU));
+  }
+
+  /** What to send for a road gradient: itself, or what makes the real gear feel
+   *  like the virtual one. */
+  private brakeGradeFor(road: number, gear: SessionSnapshot['gear']): number {
+    const real = this.shiftingRatio();
+    if (!gear || real === undefined) return road;
+    const { riderWeight, bikeWeight, wheelCircumference } = settings.current;
+    // Without a cadence sensor, the trainer's own speed is the flywheel's.
+    const flywheel = this.pedalCadence !== undefined
+      ? flywheelSpeed(this.pedalCadence, real, wheelCircumference)
+      : (this.live.speed ?? 0) / 3.6;
+    return brakeGrade(road, gear.ratio, real, flywheel, riderWeight + bikeWeight);
   }
 
   private smoothed(buffer: { t: number; value: number }[], latest: number | undefined): number | undefined {
@@ -620,6 +712,7 @@ export class Session extends Emitter<SessionEvents> {
     this.elapsed = 0;
     this.distance = 0;
     this.virtualSpeed = undefined;
+    this.pedalCadence = undefined;
     this.samples = [];
     this.laps = [];
     this.lapStart = 0;
@@ -811,6 +904,7 @@ export class Session extends Emitter<SessionEvents> {
   private step(dt: number): void {
     if (this.state === 'running') {
       this.elapsed += dt;
+      this.trackCadence(dt);
       this.distance += (this.advanceSpeed(dt) / 3.6) * dt;
 
       this.detectWorkoutEnd();
@@ -940,15 +1034,14 @@ export class Session extends Emitter<SessionEvents> {
       return;
     }
 
-    const grade = snap.effectiveGrade;
+    const grade = this.brakeGradeFor(snap.effectiveGrade, snap.gear);
     if (force || this.lastGradeSent === undefined || Math.abs(grade - this.lastGradeSent) >= 0.1) {
       this.lastGradeSent = grade;
       this.lastTargetSent = undefined;
       this.commands.push(() => control.setSimulation({
         grade,
-        crr: 0.004,
-        // FTMS wind resistance coefficient for a road bike at ~0.32 m^2 CdA
-        cw: 0.51,
+        crr: SIM_CRR,
+        cw: SIM_CW,
         windSpeed: 0,
       }));
     }

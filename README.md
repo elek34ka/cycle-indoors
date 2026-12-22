@@ -31,14 +31,17 @@ does not exist in Safari or Firefox, and it only runs over `https` or on
   drawn over it. Block targets are shown in watts and % FTP.
 - **ERG with control**: nudge the target with bias, or type exact watts for
   the current block. Free riding holds either a gradient or a power you set.
+- **Virtual shifting** (Settings, off by default): 24 gears while riding a
+  gradient, on any FTMS trainer with an ordinary cassette. No Cog and no
+  shifter needed. See [Virtual shifting](#virtual-shifting).
 - **The workout ending does not end the ride.** It hands over to free riding
   until you press Finish.
 - **The clock only moves forward.** Only next block (`▶|`) and `+30s` move it,
   so a stray tap cannot send you back.
 - **Built for a long ride**: the screen is kept awake, and the ride keeps
   going in a background tab.
-- **Shortcuts**: Space (start/pause), ↑/↓ (bias), `L` (lap), `M` (map),
-  `W` (workout panel).
+- **Shortcuts**: Space (start/pause), ↑/↓ (bias), →/← or Page Up/Page Down
+  (harder/easier gear), `L` (lap), `M` (map), `W` (workout panel).
 - **Your own training zones** (Settings → Edit power zones / Edit heart-rate
   zones, each a pop-up): 7 power zones and 5 heart-rate zones. Each one shows
   its range in % of FTP or max HR and in watts or bpm. They start as the standard formula (power 55/75/90/105/120/150 %
@@ -173,6 +176,31 @@ with it, mid-ride included. Zone, gradient and map colours are the same in
 both themes. The Route 3D preview and the saved summary images always stay
 dark. The choice belongs to the device, so a backup does not carry it.
 
+### Virtual shifting
+
+Leave the chain on one gear and let the app change the brake instead:
+
+1. Shift the bike to a gear with a straight chain and leave it there.
+2. In Settings, turn on **Virtual shifting** and enter that gear's chainring
+   and sprocket teeth. Nothing is assumed; there are no gears until both are in.
+3. Ride free with **Grade**, on the slider or following a route. Shift with
+   − / +, →/← or Page Up/Page Down. A Bluetooth page turner that sends those
+   keys works too.
+
+There are 24 gears, from 0.75 to 5.5, each about 9% harder than the last. You
+start in the one nearest your real gear. The Target tile shows the gear next to
+the road's gradient. In ERG, or holding watts, the trainer holds the power
+whatever the gear, so shifting does nothing there.
+
+**Which real gear?** The virtual gears are the same whichever you pick, but the
+flywheel turns at the real gear's speed. A low one such as 34/34 is quiet and
+suits steep climbs at low power, but has little momentum, and many trainers
+cannot brake hard at low speed. If hard gears all feel alike, use a smaller
+sprocket, such as 34/17 or 50/17.
+
+With shifting on and no route loaded, speed comes from your power, because the
+flywheel's speed no longer matches the gear you are riding.
+
 ### Version
 
 The bottom of the Settings tab shows the app's version, such as `beta 0.5.0`,
@@ -191,8 +219,7 @@ reloading the page loses an unsaved ride.
 ## Not here yet
 
 Ride persistence across a reload, full ride history, calendar scheduling of
-plans, accounts, uploads to anything but Strava, and virtual gears or
-steering.
+plans, accounts, uploads to anything but Strava, and steering.
 
 ## Layout
 
@@ -204,7 +231,7 @@ src/
   activity/    track and course model, GPX and FIT activity read/write,
                elevation smoothing, Strava client
   session/     the ride engine (state machine, recorder, trainer commands),
-               metrics, spin-down calibration, power meter zeroing
+               virtual gears, metrics, spin-down calibration, power meter zeroing
   devices/     Device/TrainerControl interfaces, hub, physics, simulated rider,
                power comparison (trainer vs power meter)
   devices/ble/ Web Bluetooth: parsers, GATT transport with reconnect, pairing,

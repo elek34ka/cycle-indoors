@@ -20,7 +20,8 @@ export const DEFAULT_BIKE: Omit<BikeModel, 'mass' | 'grade'> = {
   efficiency: 0.97,
 };
 
-const G = 9.8067;
+/** standard gravity, m/s^2 */
+export const G = 9.8067;
 
 /** Power needed to hold a given speed (m/s). */
 export function powerForSpeed(v: number, m: BikeModel): number {

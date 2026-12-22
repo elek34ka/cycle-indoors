@@ -1,6 +1,7 @@
 import { Emitter } from './pubsub';
 import { PRESETS, matchPreset, type SmoothingParams, type SmoothingPreset } from '../activity/smoothing';
 import { NO_FILTERS, type LibraryFilters, type LibrarySection } from '../library/filter';
+import { CHAINRING_TEETH, SPROCKET_TEETH, validTeeth } from '../session/gears';
 import { DEFAULT_BOUNDS, boundsProblem, type ZoneKind } from './zones';
 
 export interface Settings {
@@ -36,6 +37,11 @@ export interface Settings {
   powerZoneBounds: number[] | null;
   /** the rider's heart-rate zones: upper bounds of Z1–Z4 as fractions of max HR; null is the formula */
   hrZoneBounds: number[] | null;
+  /** virtual gears while a gradient is held; inactive until both counts below are entered */
+  virtualShifting: boolean;
+  /** the real gear the chain stays on, in teeth; null until the rider enters it */
+  chainringTeeth: number | null;
+  sprocketTeeth: number | null;
   /** System follows the OS; the 3D window and saved images stay dark either way */
   theme: ThemeChoice;
 }
@@ -64,6 +70,9 @@ const DEFAULTS: Settings = {
   libraryFilters: NO_FILTERS,
   powerZoneBounds: null,
   hrZoneBounds: null,
+  virtualShifting: false,
+  chainringTeeth: null,
+  sprocketTeeth: null,
   theme: 'dark',
 };
 
@@ -128,6 +137,9 @@ export function restoreSettings(saved: Partial<Settings>): Settings {
     // zones that break the rules (a corrupt save or backup) fall back to the formula
     powerZoneBounds: boundsProblem('power', value.powerZoneBounds) ? null : [...value.powerZoneBounds!],
     hrZoneBounds: boundsProblem('hr', value.hrZoneBounds) ? null : [...value.hrZoneBounds!],
+    // a wrong gear makes every virtual one wrong, so a bad count is asked for again
+    chainringTeeth: validTeeth(value.chainringTeeth, CHAINRING_TEETH) ? value.chainringTeeth : null,
+    sprocketTeeth: validTeeth(value.sprocketTeeth, SPROCKET_TEETH) ? value.sprocketTeeth : null,
     theme: THEMES.includes(value.theme) ? value.theme : 'dark',
   };
 }

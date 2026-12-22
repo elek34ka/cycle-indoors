@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 
 const { buildProfile, readProfile, applyProfile, NotAProfile } = await import('../src/backup/profile');
-const { settings, DEVICE_SETTINGS, personalSettings, settingsFromBackup } = await import('../src/core/settings');
+const { settings, DEVICE_SETTINGS, personalSettings, settingsFromBackup, restoreSettings } = await import('../src/core/settings');
 const { openLibraryStore } = await import('../src/library/db');
 const { PersonalLibrary } = await import('../src/library/personal');
 const { formatKey, generateKey } = await import('../src/backup/key');
@@ -13,6 +13,7 @@ type Settings = import('../src/core/settings').Settings;
 const PERSONAL = [
   'ftp', 'hrMax', 'riderWeight', 'bikeWeight', 'wheelCircumference', 'smoothPowerSeconds',
   'showMiniMap', 'miniMapFollow', 'showSidebar', 'routeSmoothing', 'powerZoneBounds', 'hrZoneBounds',
+  'virtualShifting', 'chainringTeeth', 'sprocketTeeth',
 ];
 const DEVICE = ['miniMapPosition', 'useMockDevices', 'autoConnectBle', 'debugMode', 'showRouteScene', 'librarySection', 'libraryFilters', 'stravaAutoUpload', 'theme'];
 const defaults = settings.current as Settings;
@@ -22,6 +23,12 @@ suite('which settings travel', () => {
     Object.keys(defaults).sort().join());
   check('the device-only list', [...DEVICE_SETTINGS].sort().join() === [...DEVICE].sort().join());
   check('a backup carries exactly the personal ones', Object.keys(personalSettings(defaults)).sort().join() === [...PERSONAL].sort().join());
+});
+
+suite('a saved gear that cannot be real is asked for again', () => {
+  const restored = restoreSettings({ chainringTeeth: 34, sprocketTeeth: 5 });
+  check('the bad sprocket is empty', restored.sprocketTeeth === null, String(restored.sprocketTeeth));
+  check('the good chainring stays', restored.chainringTeeth === 34);
 });
 
 const enc = (s: string) => new TextEncoder().encode(s);

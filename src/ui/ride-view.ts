@@ -31,7 +31,7 @@ type SideRow = string | SubPart[];
 interface TileSpec {
   key: string;
   label: (s: SessionSnapshot) => string;
-  unit?: string;
+  unit?: string | ((s: SessionSnapshot) => string);
   value: (s: SessionSnapshot) => string;
   /** up to two rows beside the value, right-aligned; empty rows are hidden */
   side?: (s: SessionSnapshot) => SideRow[];
@@ -39,6 +39,8 @@ interface TileSpec {
   /** the value alone, sized to fill the tile */
   hero?: boolean;
 }
+
+const unitOf = (spec: TileSpec, s: SessionSnapshot): string => (typeof spec.unit === 'function' ? spec.unit(s) : spec.unit ?? '');
 
 /** A number in bold beside its quieter unit or name, e.g. "32.4 km/h". */
 const figure = (value: string, unit: string): SubPart[] => [{ text: value, strong: true }, { text: ` ${unit}` }];
@@ -77,8 +79,8 @@ const TILES: TileSpec[] = [
   {
     key: 'target',
     label: () => 'Target',
-    unit: 'W',
-    value: (s) => (s.controlMode === 'grade' ? '—' : int(s.targetPower)),
+    unit: (s) => (s.gear ? 'gear' : 'W'),
+    value: (s) => (s.gear ? String(s.gear.number) : s.controlMode === 'grade' ? '—' : int(s.targetPower)),
     side: (s) => {
       // Without a controllable trainer the target is only advice, and saying so
       // is better than letting the rider wonder why the brake is not moving.
@@ -158,7 +160,7 @@ export class RideView {
   private graph: ProfileGraph;
   private elevation: ElevationGraph;
   private miniMap: MiniMap;
-  private tiles = new Map<string, { value: HTMLElement; rows: HTMLElement[]; stripe: HTMLElement; label: HTMLElement; root: HTMLElement }>();
+  private tiles = new Map<string, { value: HTMLElement; unit: HTMLElement | null; rows: HTMLElement[]; stripe: HTMLElement; label: HTMLElement; root: HTMLElement }>();
   private segmentNodes: HTMLLIElement[] = [];
   private renderedSegmentIndex = -1;
   private workout: Workout | undefined;
@@ -184,6 +186,9 @@ export class RideView {
   private freePowerInput!: HTMLInputElement;
   private gradeReadout!: HTMLElement;
   private gradeInput!: HTMLInputElement;
+  private gearGroup!: HTMLElement;
+  private gearReadout!: HTMLElement;
+  private gearButtons: HTMLButtonElement[] = [];
   private followLabel!: HTMLElement;
   private followInput!: HTMLInputElement;
   private currentMessage: string | undefined;
@@ -242,14 +247,15 @@ export class RideView {
       const stripe = el('div', { class: 'tile-stripe' });
       const value = el('span', { text: '--' });
       const label = el('div', { class: 'tile-label', text: spec.label(session.snapshot) });
-      const valueRow = el('div', { class: 'tile-value' }, [value, spec.unit ? el('span', { class: 'tile-unit', text: spec.unit }) : null]);
+      const unit = spec.unit ? el('span', { class: 'tile-unit', text: unitOf(spec, session.snapshot) }) : null;
+      const valueRow = el('div', { class: 'tile-value' }, [value, unit]);
       // The value on the left, the secondary figures in up to two rows on the
       // right, so neither needs a line of its own under the other.
       const rows = spec.side ? [el('div', { class: 'tile-sub' }), el('div', { class: 'tile-sub' })] : [];
       const body = el('div', { class: 'tile-body' }, [valueRow, rows.length ? el('div', { class: 'tile-side' }, rows) : null]);
       const root = el('div', { class: spec.hero ? 'tile tile-hero' : 'tile' }, [stripe, label, body]);
       host.append(root);
-      this.tiles.set(spec.key, { value, rows, stripe, label, root });
+      this.tiles.set(spec.key, { value, unit, rows, stripe, label, root });
     }
   }
 
@@ -294,6 +300,8 @@ export class RideView {
 
     this.gradeInput = el('input', { type: 'range', min: '-10', max: '20', step: '0.5', value: '0' }) as HTMLInputElement;
     this.gradeInput.addEventListener('input', () => session.setGrade(Number(this.gradeInput.value)));
+    // A focused slider takes the arrow keys, which shift gears once it is let go.
+    this.gradeInput.addEventListener('pointerup', () => this.gradeInput.blur());
     this.gradeReadout = el('div', { class: 'readout', text: '0.0%' });
 
     this.followInput = el('input', { type: 'checkbox' }) as HTMLInputElement;
@@ -324,6 +332,15 @@ export class RideView {
       el('label', { text: 'Free' }), freeToggle, this.gradeControls, this.freePowerControls,
     ]);
 
+    this.gearReadout = el('div', { class: 'readout' });
+    this.gearButtons = [
+      el('button', { class: 'btn btn-small', text: '−', title: 'Easier gear (← or Page Down)', dataset: { gear: 'easier' }, on: { click: () => session.shift(-1) } }),
+      el('button', { class: 'btn btn-small', text: '+', title: 'Harder gear (→ or Page Up)', dataset: { gear: 'harder' }, on: { click: () => session.shift(1) } }),
+    ];
+    this.gearGroup = el('div', { class: 'group' }, [
+      el('label', { text: 'Gear' }), this.gearButtons[0], this.gearReadout, this.gearButtons[1],
+    ]);
+
     const legs = el('input', { type: 'range', min: '0', max: '150', step: '5', value: '65' }) as HTMLInputElement;
     const legsReadout = el('div', { class: 'readout', text: '65%' });
     legs.addEventListener('input', () => {
@@ -339,6 +356,7 @@ export class RideView {
       el('div', { class: 'group' }, [el('label', { text: 'Mode' }), modeToggle]),
       this.biasGroup,
       this.gradeGroup,
+      this.gearGroup,
       el('div', { class: 'group' }, [
         el('label', { text: 'Jump' }),
         el('button', { class: 'btn btn-small', text: '+30s', on: { click: () => session.seek(30) } }),
@@ -403,6 +421,8 @@ export class RideView {
         case ' ': e.preventDefault(); void this.pressStart(); break;
         case 'ArrowUp': e.preventDefault(); session.nudgeBias(0.01); break;
         case 'ArrowDown': e.preventDefault(); session.nudgeBias(-0.01); break;
+        case 'ArrowRight': case 'PageUp': this.shiftKey(e, 1); break;
+        case 'ArrowLeft': case 'PageDown': this.shiftKey(e, -1); break;
         case 'l': case 'L': session.markLap(); break;
         case 'w': case 'W':
           if (!e.metaKey && !e.ctrlKey && !e.altKey) this.setSidebarVisible(!settings.current.showSidebar);
@@ -414,6 +434,14 @@ export class RideView {
         default: break;
       }
     });
+  }
+
+  /** One gear per press. Without a gear, or with a modifier (⌘← is Back), the
+   *  key keeps its usual meaning. */
+  private shiftKey(e: KeyboardEvent, step: 1 | -1): void {
+    if (!session.snapshot.gear || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    if (!e.repeat) session.shift(step);
   }
 
   /**
@@ -641,6 +669,7 @@ export class RideView {
       if (!tile) continue;
       setText(tile.label, spec.label(s));
       setText(tile.value, spec.value(s));
+      if (tile.unit) setText(tile.unit, unitOf(spec, s));
       const side = spec.side?.(s) ?? [];
       tile.rows.forEach((node, i) => {
         const row = side[i] ?? '';
@@ -664,6 +693,12 @@ export class RideView {
     for (const [mode, btn] of this.modeButtons) setClass(btn, 'on', s.mode === mode);
     this.biasGroup.style.display = s.effectiveMode === 'erg' ? '' : 'none';
     this.gradeGroup.style.display = s.effectiveMode === 'free' ? '' : 'none';
+    this.gearGroup.style.display = s.gear ? '' : 'none';
+    if (s.gear) {
+      setText(this.gearReadout, `${s.gear.number}/${s.gear.count}`);
+      this.gearButtons[0].disabled = s.gear.number === 1;
+      this.gearButtons[1].disabled = s.gear.number === s.gear.count;
+    }
     this.legsGroup.style.display = s.effectiveMode === 'free' && mock.trainer.status === 'connected' ? '' : 'none';
     this.followLabel.style.display = courseStore.current ? '' : 'none';
     if (this.followInput.checked !== s.followCourse) this.followInput.checked = s.followCourse;
