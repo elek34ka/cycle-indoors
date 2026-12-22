@@ -99,7 +99,14 @@ export function bootApp(options: BootOptions = {}): void {
  *  the rider presses Phone. */
 function browserRemote(): RemoteHost | undefined {
   if (!REMOTE_URL) return undefined;
-  return new RemoteHost({ session, url: REMOTE_URL, page: location.href, storage: sessionStorage });
+  // Reached for only when used, inside RemoteHost's guards: where storage is
+  // blocked, just naming sessionStorage throws, and would stop the app booting.
+  const storage = {
+    getItem: (key: string) => window.sessionStorage.getItem(key),
+    setItem: (key: string, value: string) => window.sessionStorage.setItem(key, value),
+    removeItem: (key: string) => window.sessionStorage.removeItem(key),
+  };
+  return new RemoteHost({ session, url: REMOTE_URL, page: window.location.href, storage });
 }
 
 /**

@@ -201,6 +201,14 @@ suite('the laptop\'s end', () => {
   host.disconnect();
 });
 
+suite('a browser that blocks storage', () => {
+  const refuse = () => { throw new Error('SecurityError'); };
+  const host = new RemoteHost({ ...options, storage: { getItem: refuse, setItem: refuse, removeItem: refuse } });
+  host.start();
+  check('can still use the remote', host.address !== undefined);
+  host.disconnect();
+});
+
 session.finish();
 session.dispose();
 mock.timers.reset();
