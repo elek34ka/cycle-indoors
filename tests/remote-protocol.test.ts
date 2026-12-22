@@ -3,7 +3,7 @@ const {
 } = await import('../src/remote/protocol');
 const { check, report, suite } = await import('./harness');
 
-const state = { at: 5, state: 'running', control: { kind: 'gear', number: 12, count: 24 }, target: { grade: 4.1 }, elapsed: 61 };
+const state = { at: 5, state: 'running', control: { kind: 'gear', number: 12, count: 24 }, target: { grade: 4.1 }, elapsed: 61, mode: 'erg', blockEnd: 300 };
 
 suite('the room code', () => {
   const codes = new Set(Array.from({ length: 200 }, () => newCode()));
@@ -26,6 +26,11 @@ suite('messages', () => {
   check('oversized', parseCommand(JSON.stringify({ cmd: 'lap', at: 1, waited: 2, pad: 'x'.repeat(MAX_MESSAGE_CHARS) })) === undefined);
   check('a state reads back whole', JSON.stringify(parseState(JSON.stringify(state))) === JSON.stringify(state));
   check('a state with heart rate loses it', !JSON.stringify(parseState(JSON.stringify({ ...state, heartRate: 150 }))).includes('150'));
+  const { mode: _mode, blockEnd: _blockEnd, ...older } = state;
+  const fromOlder = parseState(JSON.stringify(older));
+  check('an older page\'s state has no mode or block', fromOlder?.elapsed === 61 && fromOlder.mode === null && fromOlder.blockEnd === null);
+  check('a bad mode or block end is refused', [{ mode: 'auto' }, { blockEnd: '300' }]
+    .every((bad) => parseState(JSON.stringify({ ...state, ...bad })) === undefined));
   check('a state with a bad control is refused', parseState(JSON.stringify({ ...state, control: { kind: 'none', why: 'x' } })) === undefined);
 });
 

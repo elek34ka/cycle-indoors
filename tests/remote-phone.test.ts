@@ -30,11 +30,11 @@ doc.body.append(root);
 new PhoneRemote(root, { url: 'https://remote.example', code: newCode(), makeLink });
 const link = made[0];
 const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-button="${name}"]`)!;
-const names = ['minus', 'plus', 'ride', 'lap', 'finish'];
+const names = ['minus', 'plus', 'erg', 'free', 'ride', 'lap', 'finish'];
 const text = () => root.textContent ?? '';
 const last = () => parseCommand(link.sent.at(-1));
 const state = (over: object = {}) => link.options.onMessage(JSON.stringify({
-  at: 42, state: 'running', control: { kind: 'gear', number: 12, count: 24 }, target: { grade: 4 }, elapsed: 60, ...over,
+  at: 42, state: 'running', control: { kind: 'gear', number: 12, count: 24 }, target: { grade: 4 }, elapsed: 60, mode: 'erg', blockEnd: 102, ...over,
 }));
 const pointer = (type: string) => button('finish').dispatchEvent(new dom.window.Event(type, { bubbles: true }));
 
@@ -76,6 +76,36 @@ suite('the ride buttons', () => {
   check('the timer runs on by itself', /1:05/.test(text()), text());
 });
 
+suite('ERG and Free', () => {
+  const on = () => ['erg', 'free'].filter((n) => button(n).getAttribute('aria-pressed') === 'true').join();
+  state();
+  button('free').click();
+  check('Free is sent', last()?.cmd === 'free');
+  check('ERG stays lit until the laptop says otherwise', on() === 'erg');
+  state({ mode: 'free' });
+  check('then Free is', on() === 'free');
+  button('erg').click();
+  check('ERG is sent', last()?.cmd === 'erg');
+  state({ mode: null });
+  check('nothing to switch: both off, neither lit', button('erg').disabled && button('free').disabled && on() === '');
+  state({ mode: undefined, blockEnd: undefined });
+  check('an older laptop page: the rest works', button('erg').disabled && !/Block/.test(text()) && !button('plus').disabled && !button('lap').disabled);
+});
+
+suite('the block countdown', () => {
+  state();
+  check('shows what is left', /Block ends in 0:42/.test(text()), text());
+  mock.timers.tick(10_000);
+  check('falls without a message', /Block ends in 0:32/.test(text()), text());
+  mock.timers.tick(60_000);
+  check('stops at zero', /Block ends in 0:00/.test(text()), text());
+  state({ state: 'paused' });
+  mock.timers.tick(5000);
+  check('stands still while paused', /Block ends in 0:42/.test(text()), text());
+  state({ blockEnd: null });
+  check('is gone without a block', !/Block/.test(text()));
+});
+
 suite('Finish', () => {
   const count = link.sent.length;
   pointer('pointerdown'); mock.timers.tick(500); pointer('pointerup'); mock.timers.tick(5000);
@@ -87,7 +117,7 @@ suite('Finish', () => {
   mock.timers.tick(1);
   check('held, it finishes, once', link.sent.length === count + 1 && last()?.cmd === 'finish');
   pointer('pointerup');
-  state({ state: 'finished' });
+  state({ state: 'finished', mode: null, blockEnd: null });
   check('then every ride button is off', names.every((n) => button(n).disabled) && /finished/.test(text()));
 });
 

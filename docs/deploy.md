@@ -156,7 +156,8 @@ Durable Object per room passes messages between them.
 
 ```
 laptop ── WebSocket, host.<code> ───▶ ┌──────┐ ◀─── WebSocket, phone.<code> ── phone
-laptop ◀── gear+ bias- pause lap … ── │ room │ ── state, gear, target, timer ──▶ phone
+laptop ◀── gear+ bias- free pause … ─ │ room │ ── state, mode, gear, target, ──▶ phone
+                                      │      │    timer, when the block ends
                                       └──────┘
 ```
 
@@ -171,7 +172,8 @@ laptop ◀── gear+ bias- pause lap … ── │ room │ ── state, gea
 - **Origin allow-list** (`APP_ORIGINS` in `remote/wrangler.toml`), as in the
   relay.
 - **Free plan.** The sockets hibernate, so an idle room costs nothing, and the
-  state is sent only when it changes. Durable Objects on the free plan must be
+  state is sent only when it changes. The phone runs the timer and the block
+  countdown itself. Durable Objects on the free plan must be
   the SQLite kind, although nothing is written.
 
 The app's side is `src/remote/`, and `src/remote/protocol.ts` is shared with
@@ -189,7 +191,8 @@ npm run deploy
 
 Then put the deployed URL into `DEFAULT_REMOTE_URL` in `src/remote/config.ts`.
 Deploy the Worker **before** an app build that uses it, and again whenever
-`src/remote/protocol.ts` changes.
+`src/remote/protocol.ts` changes: the room drops commands and fields it does not
+know, so until then new phone buttons stay off.
 
 To check a deploy, a plain request must be refused for not being a WebSocket,
 and one from another site for its origin:

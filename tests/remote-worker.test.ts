@@ -83,7 +83,7 @@ const { response, socket: host } = await connect('host');
 const { socket: phone } = await connect('phone');
 const room = rooms.get(code)!;
 const command = JSON.stringify({ cmd: 'gear+', at: 1, waited: 2 });
-const state = JSON.stringify({ at: 1, state: 'running', control: { kind: 'bias', percent: 100 }, target: { watts: 200 }, elapsed: 3 });
+const state = JSON.stringify({ at: 1, state: 'running', control: { kind: 'bias', percent: 100 }, target: { watts: 200 }, elapsed: 3, mode: 'erg', blockEnd: 60 });
 
 suite('one laptop, one phone', () => {
   check('the upgrade names the protocol', response.status === 101 && response.headers.get('Sec-WebSocket-Protocol') === PROTOCOL);
@@ -91,6 +91,11 @@ suite('one laptop, one phone', () => {
   check('the phone finds the laptop', phone.sent.join() === '{"peer":true}');
   room.webSocketMessage(phone, command);
   check('a command reaches the laptop', host.sent.at(-1) === command);
+  for (const cmd of ['free', 'erg']) {
+    const text = JSON.stringify({ cmd, at: 1, waited: 2 });
+    room.webSocketMessage(phone, text);
+    check(`so does ${cmd}`, host.sent.at(-1) === text);
+  }
   room.webSocketMessage(host, state);
   check('the state reaches the phone', phone.sent.at(-1) === state);
   const before = host.sent.length;

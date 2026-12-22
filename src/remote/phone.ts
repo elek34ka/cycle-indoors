@@ -42,10 +42,15 @@ export class PhoneRemote {
   private readonly retake = el('button', { class: 'plain', text: 'Use this phone', on: { click: () => this.connection?.start() } });
   private readonly timer = el('div', { class: 'timer' });
   private readonly target = el('div', { class: 'target' });
+  private readonly block = el('div', { class: 'block' });
   private readonly pairName = el('div', { class: 'pair-name' });
   private readonly pairValue = el('div', { class: 'pair-value' });
   private readonly minus = el('button', { class: 'big', text: '−', dataset: { button: 'minus' } });
   private readonly plus = el('button', { class: 'big', text: '+', dataset: { button: 'plus' } });
+  private readonly modes = (['erg', 'free'] as const).map((mode) => ({
+    mode,
+    button: el('button', { class: 'plain', text: mode === 'erg' ? 'ERG' : 'Free', dataset: { button: mode } }),
+  }));
   private readonly ride = el('button', { class: 'plain', dataset: { button: 'ride' } });
   private readonly lap = el('button', { class: 'plain', text: 'Lap', dataset: { button: 'lap' } });
   private readonly finish = el('button', { class: 'plain finish', dataset: { button: 'finish' } }, [el('span', { text: 'Hold to finish' })]);
@@ -53,13 +58,14 @@ export class PhoneRemote {
   constructor(host: HTMLElement, options: PhoneOptions) {
     this.now = options.now ?? (() => Date.now());
     host.append(
-      el('header', {}, [this.banner, this.retake, el('div', { class: 'readouts' }, [this.timer, this.target])]),
+      el('header', {}, [this.banner, this.retake, el('div', { class: 'readouts' }, [this.timer, this.target]), this.block]),
       el('section', { class: 'pair' }, [el('div', { class: 'pair-read' }, [this.pairName, this.pairValue]), this.minus, this.plus]),
-      el('section', { class: 'ride' }, [this.ride, this.lap]),
+      el('section', { class: 'ride' }, [...this.modes.map((m) => m.button), this.ride, this.lap]),
       el('footer', {}, [this.finish]),
     );
     this.minus.addEventListener('click', () => this.step('-'));
     this.plus.addEventListener('click', () => this.step('+'));
+    for (const { mode, button } of this.modes) button.addEventListener('click', () => this.send(mode, button));
     this.ride.addEventListener('click', () => {
       this.send(this.state?.state === 'running' ? 'pause' : 'start', this.ride);
     });
@@ -157,6 +163,10 @@ export class PhoneRemote {
       : control?.kind === 'bias' ? `${control.percent}%` : '—');
 
     setText(this.target, !s?.target ? '' : 'watts' in s.target ? `${s.target.watts} W` : `${s.target.grade.toFixed(1)}%`);
+    for (const { mode, button } of this.modes) {
+      button.disabled = !s?.mode;
+      button.setAttribute('aria-pressed', String(s?.mode === mode));
+    }
     setText(this.ride, s?.state === 'running' ? 'Pause' : s?.state === 'paused' ? 'Resume' : 'Start');
     this.ride.disabled = !live || s.state === 'finished';
     this.lap.disabled = s?.state !== 'running';
@@ -167,6 +177,8 @@ export class PhoneRemote {
   private renderTimer(): void {
     const s = this.state;
     const since = s?.state === 'running' ? (this.now() - this.receivedAt) / 1000 : 0;
-    setText(this.timer, s ? hhmmss(s.elapsed + since) : '--:--');
+    const timer = s ? s.elapsed + since : 0;
+    setText(this.timer, s ? hhmmss(timer) : '--:--');
+    setText(this.block, s && s.blockEnd !== null ? `Block ends in ${hhmmss(s.blockEnd - timer)}` : '');
   }
 }

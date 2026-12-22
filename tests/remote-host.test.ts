@@ -11,7 +11,7 @@ const { settings } = await import('../src/core/settings');
 const { courseStore } = await import('../src/activity/course-store');
 const { parseZwo } = await import('../src/workout/zwo');
 const { Link } = await import('../src/remote/link');
-const { RemoteHost, applyCommand } = await import('../src/remote/host');
+const { RemoteHost, applyCommand, remoteState } = await import('../src/remote/host');
 const { CLOSE_DISCONNECTED, CLOSE_REPLACED, MAX_COMMAND_AGE_MS, newCode, parseState } = await import('../src/remote/protocol');
 const { check, report, suite } = await import('./harness');
 import type { Device, DeviceStatus, Telemetry } from '../src/devices/types';
@@ -87,12 +87,14 @@ suite('a connection', () => {
   check('disconnected: stays away', link.status === 'disconnected' && sockets.length === count + 1);
 });
 
+/** commands the trainer was given */
+let orders = 0;
 const bus = new Emitter<{ data: Telemetry; status: DeviceStatus }>();
 const trainer: Device = {
   id: 'remote-trainer', label: 'T', roles: ['trainer', 'power', 'cadence', 'speed'], transport: 'mock',
   status: 'connected', connect: async () => {}, disconnect: async () => {},
   onTelemetry: (h) => bus.on('data', h), onStatus: (h) => bus.on('status', h),
-  control: { setTargetPower: async () => {}, setSimulation: async () => {} },
+  control: { setTargetPower: async () => { orders++; }, setSimulation: async () => { orders++; } },
 };
 const hub = new DeviceHub();
 hub.register(trainer);
@@ -142,6 +144,55 @@ suite('commands that fit the ride', () => {
   check('start never replaces a finished ride', session.snapshot.state === 'finished');
 });
 
+const workout = (blocks: string) => parseZwo(`<workout_file><name>W</name><workout>${blocks}</workout></workout_file>`, { ftp: 200 });
+const steady = (seconds: number, power: number) => `<SteadyState Duration="${seconds}" Power="${power}"/>`;
+const shown = () => remoteState(session.snapshot, 0);
+
+suite('ERG and Free', () => {
+  check('finished: neither', shown().mode === null && shown().blockEnd === null);
+  applyCommand(session, 'free');
+  check('and a tap does nothing', session.snapshot.mode === 'erg');
+  session.loadWorkout(undefined);
+  session.reset();
+  session.start();
+  applyCommand(session, 'free');
+  check('no workout: the same', shown().mode === null && shown().blockEnd === null && session.snapshot.mode === 'erg');
+  session.finish();
+
+  session.loadWorkout(workout(`${steady(20, 1)}${steady(20, 0.5)}<FreeRide Duration="20"/>`));
+  session.reset();
+  session.setErgBias(1);
+  session.start();
+  ride(5);
+  check('in a block: its mode and end', shown().mode === 'erg' && shown().blockEnd === 20);
+  applyCommand(session, 'free');
+  check('Free', shown().mode === 'free' && session.snapshot.effectiveMode === 'free' && shown().blockEnd === 20);
+  ride(2);
+  let count = orders;
+  applyCommand(session, 'free');
+  ride(2);
+  check('twice is no second order to the trainer', shown().mode === 'free' && orders === count, String(orders - count));
+  ride(16);
+  check('the clock ran on, and Free lasts into the next block', session.snapshot.elapsed > 20 && shown().mode === 'free' && shown().blockEnd === 40);
+  applyCommand(session, 'erg');
+  check('ERG holds the block the clock is in now', shown().mode === 'erg' && session.snapshot.targetPower === 100);
+  ride(2);
+  count = orders;
+  applyCommand(session, 'erg');
+  ride(2);
+  check('nor is ERG twice', orders === count, String(orders - count));
+  session.skipToNextBlock();
+  check('a FreeRide block leaves the choice at ERG', shown().mode === 'erg' && session.snapshot.effectiveMode === 'free' && shown().blockEnd === 60);
+  session.pause();
+  check('paused, the block still has its end', shown().blockEnd === 60);
+  session.start();
+  ride(25);
+  applyCommand(session, 'free');
+  check('past the workout: neither', session.snapshot.workoutComplete && shown().mode === null && shown().blockEnd === null && session.snapshot.mode === 'erg');
+  session.finish();
+  session.loadWorkout(undefined);
+});
+
 const saved = new Map<string, string>();
 const storage = {
   getItem: (k: string) => saved.get(k) ?? null,
@@ -184,6 +235,19 @@ suite('the laptop\'s end', () => {
   for (let i = 0; i < 8; i++) { session.shift(i % 2 ? 1 : -1); ride(0.25); }
   check('at most two states a second', states().length - count <= 5, String(states().length - count));
   check('nothing private in them', !/power|heart|lat|lon|cadence/i.test(newest().sent.join()));
+
+  session.finish();
+  // two blocks alike in all the phone shows but their ends
+  session.loadWorkout(workout(steady(70, 0.75) + steady(70, 0.75)));
+  session.reset();
+  session.setMode('erg');
+  session.start();
+  ride(5);
+  const settled = states().length;
+  ride(60);
+  check('a minute of a steady block sends nothing', states().length === settled, String(states().length - settled));
+  ride(10);
+  check('the next block sends one message', states().length === settled + 1 && states().at(-1)!.blockEnd === 140, String(states().length - settled));
 
   newest().drop();
   const elapsed = session.snapshot.elapsed;

@@ -6,7 +6,7 @@ import {
   type CommandName, type PairControl, type RemoteState,
 } from './protocol';
 
-type RemoteSession = Pick<Session, 'snapshot' | 'shift' | 'nudgeBias' | 'start' | 'pause' | 'markLap' | 'finish' | 'on'>;
+type RemoteSession = Pick<Session, 'snapshot' | 'shift' | 'nudgeBias' | 'setMode' | 'start' | 'pause' | 'markLap' | 'finish' | 'on'>;
 
 /** What the − / + pair changes now. */
 export function pairControl(s: SessionSnapshot): PairControl {
@@ -19,6 +19,12 @@ export function pairControl(s: SessionSnapshot): PairControl {
   return { kind: 'none', why: s.controlMode === 'power' ? 'watts' : 'no-gears' };
 }
 
+/** The mode the phone may switch, as the laptop's toggle shows it: the rider's
+ *  choice, not what a FreeRide block makes of it. */
+function switchableMode(s: SessionSnapshot): RemoteState['mode'] {
+  return s.workout && !s.workoutComplete && s.state !== 'finished' ? s.mode : null;
+}
+
 /**
  * The only place a phone's command becomes a call, the same one the ride
  * screen's own control makes. A command that does not fit the ride as it is
@@ -27,11 +33,14 @@ export function pairControl(s: SessionSnapshot): PairControl {
 export function applyCommand(session: RemoteSession, cmd: CommandName): void {
   const s = session.snapshot;
   const control = pairControl(s);
+  const mode = switchableMode(s);
   switch (cmd) {
     case 'gear+': if (control.kind === 'gear') session.shift(1); break;
     case 'gear-': if (control.kind === 'gear') session.shift(-1); break;
     case 'bias+': if (control.kind === 'bias') session.nudgeBias(0.01); break;
     case 'bias-': if (control.kind === 'bias') session.nudgeBias(-0.01); break;
+    case 'erg': if (mode === 'free') session.setMode('erg'); break;
+    case 'free': if (mode === 'erg') session.setMode('free'); break;
     // Not over a finished ride: the laptop asks before discarding that.
     case 'start': if (s.state === 'idle' || s.state === 'paused') session.start(); break;
     case 'pause': if (s.state === 'running') session.pause(); break;
@@ -43,6 +52,7 @@ export function applyCommand(session: RemoteSession, cmd: CommandName): void {
 /** What the phone shows. No power, heart rate or position: they are not
  *  needed for the buttons, so they do not leave the laptop. */
 export function remoteState(s: SessionSnapshot, at: number): RemoteState {
+  const riding = s.state === 'running' || s.state === 'paused';
   return {
     at,
     state: s.state,
@@ -51,6 +61,8 @@ export function remoteState(s: SessionSnapshot, at: number): RemoteState {
       ? { grade: Math.round(s.effectiveGrade * 10) / 10 }
       : s.targetPower > 0 ? { watts: Math.round(s.targetPower) } : null,
     elapsed: Math.round(s.elapsed * 10) / 10,
+    mode: switchableMode(s),
+    blockEnd: riding && s.segment ? Math.round((s.segment.start + s.segment.duration) * 10) / 10 : null,
   };
 }
 
@@ -165,7 +177,7 @@ export class RemoteHost extends Emitter<{ change: undefined }> {
     if (!this.phone || this.sendTimer !== undefined) return;
     const now = this.now();
     const state = remoteState(s, now);
-    const signature = JSON.stringify([state.state, state.control, state.target]);
+    const signature = JSON.stringify([state.state, state.control, state.target, state.mode, state.blockEnd]);
     if (this.last) {
       const { state: sent } = this.last;
       const expected = sent.elapsed + (sent.state === 'running' ? (now - sent.at) / 1000 : 0);

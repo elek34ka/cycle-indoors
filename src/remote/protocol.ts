@@ -43,7 +43,7 @@ export function readSubprotocols(header: string | null): { role: Role; code: str
   return { role, code };
 }
 
-export const COMMANDS = ['gear+', 'gear-', 'bias+', 'bias-', 'start', 'pause', 'lap', 'finish'] as const;
+export const COMMANDS = ['gear+', 'gear-', 'bias+', 'bias-', 'erg', 'free', 'start', 'pause', 'lap', 'finish'] as const;
 export type CommandName = (typeof COMMANDS)[number];
 
 export interface Command {
@@ -63,6 +63,7 @@ export type PairControl =
   | { kind: 'bias'; percent: number }
   | { kind: 'none'; why: NothingReason };
 
+const MODES = ['erg', 'free'] as const;
 const STATES = ['idle', 'running', 'paused', 'finished'] as const;
 
 export interface RemoteState {
@@ -73,6 +74,11 @@ export interface RemoteState {
   target: { watts: number } | { grade: number } | null;
   /** ride timer, seconds; the phone runs it on between messages */
   elapsed: number;
+  /** what the rider chose; null when there is no workout to switch */
+  mode: (typeof MODES)[number] | null;
+  /** when the current block ends, on the ride timer, seconds. The end and not
+   *  the time left, so it is sent once a block and the phone counts down */
+  blockEnd: number | null;
 }
 
 /** From the room: whether the other side is there. */
@@ -120,8 +126,12 @@ export function parseState(text: unknown): RemoteState | undefined {
   if (!m || !isNumber(m.at) || !oneOf(STATES, m.state) || !isNumber(m.elapsed)) return undefined;
   const control = readControl(m.control);
   const target = readTarget(m.target);
+  // Absent from a page older than these fields: the rest still works.
+  const mode = m.mode ?? null;
+  const blockEnd = m.blockEnd ?? null;
   if (!control || target === undefined) return undefined;
-  return { at: m.at, state: m.state, control, target, elapsed: m.elapsed };
+  if ((mode !== null && !oneOf(MODES, mode)) || (blockEnd !== null && !isNumber(blockEnd))) return undefined;
+  return { at: m.at, state: m.state, control, target, elapsed: m.elapsed, mode, blockEnd };
 }
 
 export function parsePresence(text: unknown): Presence | undefined {

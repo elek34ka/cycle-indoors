@@ -25,6 +25,8 @@ header { display: grid; gap: 8px; }
 .banner.good { color: #3fc07a; }
 .readouts { display: flex; justify-content: space-between; align-items: baseline; font-variant-numeric: tabular-nums; font-size: 28px; }
 .target { color: #93a1b4; }
+/* keeps its height when empty, so the buttons below stay put */
+.block { min-height: 1.3em; text-align: center; font-variant-numeric: tabular-nums; }
 
 button {
   font: inherit;
@@ -34,7 +36,7 @@ button {
   border-radius: 14px;
   touch-action: manipulation;
 }
-button:active, button.sent { background: #2c4f74; }
+button:active, button.sent, button[aria-pressed="true"] { background: #2c4f74; }
 button:disabled { opacity: 0.35; background: #161c26; }
 
 .pair { display: grid; grid-template: auto 1fr / 1fr 1fr; gap: 12px; min-height: 0; }

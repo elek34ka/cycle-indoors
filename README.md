@@ -35,8 +35,8 @@ does not exist in Safari or Firefox, and it only runs over `https` or on
   gradient, on any FTMS trainer with an ordinary cassette. No Cog and no
   shifter needed. See [Virtual shifting](#virtual-shifting).
 - **Phone remote**: press **Phone** on the ride screen and scan the code to
-  shift, change ERG bias, pause, lap and finish from your phone. See
-  [Phone remote](#phone-remote).
+  shift, change ERG bias, switch ERG / Free, pause, lap and finish from your
+  phone. See [Phone remote](#phone-remote).
 - **The workout ending does not end the ride.** It hands over to free riding
   until you press Finish.
 - **The clock only moves forward.** Only next block (`▶|`) and `+30s` move it,
@@ -212,10 +212,13 @@ works on iPhone and Android, because only the laptop uses Bluetooth.
 
 - **− / +** shift gears while a virtual gear is in use, and change bias by 1%
   in an ERG block. The phone names which. Otherwise they are off and say why.
+- **ERG** and **Free** switch the mode, as the laptop's toggle does. The
+  workout clock keeps running in Free, and Free stays on until you press ERG.
+  Without a workout both are off.
 - **Pause / Resume**, **Lap**, and **Finish**, which must be held for 1.5 s.
   After a finished ride, the next one is started on the laptop.
-- The phone shows the gear or bias, the target and the ride timer, and keeps
-  its screen on while the page is open.
+- The phone shows the gear or bias, the target, the ride timer and a countdown
+  to when the block ends, and keeps its screen on while the page is open.
 
 Both devices need internet. If the connection drops, the ride and the laptop's
 own controls carry on, both sides reconnect by themselves, and taps that arrive
@@ -238,7 +241,8 @@ Nothing, unless you send a ride to Strava, make a backup or connect a phone. A S
 goes through the app's relay (`relay/`), which passes the `.fit` and your
 Strava access token on to Strava and keeps neither. A connected
 phone and the laptop talk through the app's remote service (`remote/`): button
-presses one way; the ride's state, gear or bias, target and timer the other.
+presses one way; the ride's state, mode, gear or bias, target, timer and
+when the block ends the other.
 No power, heart rate or position is sent, and the service stores and logs
 nothing. Settings are kept
 in `localStorage`, and My library, done marks and the ride log in IndexedDB.
