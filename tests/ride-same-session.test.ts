@@ -20,7 +20,7 @@ const settle = () => wait(80);
 const enc = (s: string) => new TextEncoder().encode(s);
 
 if (session.snapshot.state === 'running' || session.snapshot.state === 'paused') session.finish();
-settings.patch({ libraryFilters: NO_FILTERS, librarySection: 'rides' });
+settings.patch({ libraryFilters: NO_FILTERS, librarySection: 'workouts' });
 
 const build = await buildCatalog([
   { path: 'workouts/Over_Unders.zwo', bytes: enc(`<workout_file><name>Over Unders</name><workout>
@@ -63,13 +63,13 @@ await seed.logRide(ride(may(1)));
 
 bootApp({ catalog: new CatalogClient(BASE, fetchFn), store: openLibraryStore(factory) });
 
-const lib = (sel: string) => doc.querySelector<HTMLElement>(`#library-root ${sel}`);
-const row = (t: number) => doc.querySelector<HTMLElement>(`#library-root .lib-item[data-key="ride:${t}"]`)!;
+const lib = (sel: string) => doc.querySelector<HTMLElement>(`#profile-rides ${sel}`);
+const row = (t: number) => doc.querySelector<HTMLElement>(`#profile-rides .lib-item[data-key="ride:${t}"]`)!;
 const replay = () => lib('.lib-detail .lib-replay') as HTMLButtonElement | null;
-const previews = () => Array.from(doc.querySelectorAll<HTMLElement>('#library-root .lib-detail .lib-ride-preview'));
+const previews = () => Array.from(doc.querySelectorAll<HTMLElement>('#profile-rides .lib-detail .lib-ride-preview'));
 const active = (name: string) => doc.querySelector(`#view-${name}`)?.classList.contains('active') === true;
 const openRides = async () => {
-  doc.querySelector<HTMLButtonElement>('#tabs [data-tab="library"]')!.click();
+  doc.querySelector<HTMLButtonElement>('#tabs [data-tab="profile"]')!.click();
   await until(() => lib('.lib-item[data-key^="ride:"]'), (r) => r !== null);
   await settle();
 };
@@ -96,5 +96,21 @@ suite('Ride same session', () => {
     && entryFor(loadedWorkout)?.sha256 === W.file.sha256 && routeEntryFor(loadedCourse)?.key === `catalog:${R.id}`);
 });
 
-settings.patch({ librarySection: 'workouts' });
+// Mid-ride nothing may be loaded over it; opening Profile leaves it running.
+session.start();
+await openRides();
+const ridingBefore = session.snapshot.samples.length;
+const heldBack = replay()?.disabled;
+await until(() => session.snapshot.samples.length, (n) => n > ridingBefore);
+const stillRunning = session.snapshot.state === 'running' && session.snapshot.samples.length > ridingBefore;
+session.finish();
+session.reset();
+row(may(3)).click();
+const gone = previews().map((p) => p.dataset.status).join();
+suite('when it cannot be ridden again', () => {
+  check('not while a ride runs', heldBack === true);
+  check('and the ride keeps recording under the Profile tab', stillRunning);
+  check('nor without its route, which it names', replay()?.disabled === true && gone === 'found,missing', gone);
+});
+
 report();

@@ -45,7 +45,7 @@ does not exist in Safari or Firefox, and it only runs over `https` or on
   going in a background tab.
 - **Shortcuts**: Space (start/pause), ↑/↓ (bias), →/← or Page Up/Page Down
   (harder/easier gear), `L` (lap), `M` (map), `W` (workout panel).
-- **Your own training zones** (Settings → Edit power zones / Edit heart-rate
+- **Your own training zones** (Profile → Edit power zones / Edit heart-rate
   zones, each a pop-up): 7 power zones and 5 heart-rate zones. Each one shows
   its range in % of FTP or max HR and in watts or bpm. They start as the standard formula (power 55/75/90/105/120/150 %
   of FTP, heart rate 60/70/80/90 % of max HR). Set any zone's upper bound in %
@@ -143,7 +143,7 @@ does not exist in Safari or Firefox, and it only runs over `https` or on
   the target. The whole ride is drawn on the workout graph, with your power and
   heart rate over the blocks, and a route ride gets its elevation profile
   underneath. Separate charts show time in your power zones and heart-rate
-  zones, as set in Settings.
+  zones, as set on the Profile tab.
 - **Images**: Save graph image and Save stats image write PNGs of the graph
   and of every number, for sharing. Strava does not accept images from apps,
   so to put them on the activity you add them on Strava yourself.
@@ -160,14 +160,36 @@ does not exist in Safari or Firefox, and it only runs over `https` or on
   Only connecting needs `strava.com` itself to be reachable: after that,
   uploads go through the app's relay, so where Strava is blocked a VPN is
   needed for Connect and not for each upload.
-- **My rides**: a log of every finished ride's numbers. **Ride same session**
-  loads the same workout and route again.
+
+### Profile
+
+- **Ride history**: a calendar with a square for every day of the last 12
+  months, or of an earlier year. The more you rode that day the darker the
+  square, in steps at 30, 60 and 90 minutes. Press a day to see its rides.
+- **Totals** for this week, month and year. Weeks start on Monday.
+- **Streak and weekly goal**: how many weeks in a row have a ride, and this
+  week's ride time against a goal you set in hours. The current week never
+  breaks a streak before it is over.
+- **My rides**: a log of every finished ride's numbers, newest first. **Ride
+  same session** loads the same workout and route again.
+- **Fitness and form**: *fitness* is your average daily TSS over about six
+  weeks, *fatigue* the same over about one, and *form* is fitness less fatigue
+  as the day starts: above zero you are fresh, well below it you are tired.
+  Only rides logged in this app count, and fitness reads low for the first 42
+  days.
+- **Personal records**: longest time and distance, most ascent, highest TSS,
+  best 5 and 20 min power. Press one to see its ride. Best power starts with
+  rides finished in 0.9.0 or later.
+- **FTP and weight history**: each change is kept by day and drawn as a graph,
+  from 0.9.0 on.
+- **Rider**: your FTP, max heart rate, weights and training zones, and your
+  FTP in W/kg. Reset to defaults in Settings leaves all of these alone.
 
 ### Backup
 
 Settings → Backup stores your profile, encrypted, so you can move it to
 another browser. The profile is your done marks, followed plan, personal
-settings (training zones included), ride log and My library references. It is locked with a recovery
+settings (training zones, weekly goal, FTP and weight history included), ride log and My library references. It is locked with a recovery
 key that only you hold. **Lose the key and the backup is gone.** Restoring
 **replaces** the profile on that device; it does not merge.
 
@@ -251,7 +273,7 @@ reloading the page loses an unsaved ride.
 
 ## Not here yet
 
-Ride persistence across a reload, full ride history, calendar scheduling of
+Ride persistence across a reload, reopening an old ride's graphs, calendar scheduling of
 plans, accounts, uploads to anything but Strava, and steering.
 
 ## Layout
@@ -270,8 +292,8 @@ src/
   devices/ble/ Web Bluetooth: parsers, GATT transport with reconnect, pairing,
                FTMS and Cycling Power control points, Bluetooth log
   ui/          app shell, ride view, graphs, mini map, summary, settings,
-               devices, route smoother, power comparison, Library, Route 3D
-               preview window
+               devices, route smoother, power comparison, Library, Profile,
+               Route 3D preview window
   scene/       Route 3D preview: route geometry, drawn heights, repeated
                passes, kinds of land and their colours, made-up ground,
                ponds, scenery and ground details, mesh builders, the
@@ -279,7 +301,9 @@ src/
                render/ is the only code that imports three.js, loaded
                on first use
   catalog/     content catalog: index format, summaries, builder, sync, client
-  library/     Library entries, search and filters, the IndexedDB store
+  library/     Library entries, search and filters, loading, the IndexedDB store
+  profile/     what the ride log adds up to: calendar, totals, streak,
+               records, training load, FTP and weight history
   ride-log/    the ride log's entry for a finished ride
   backup/      recovery key, encryption, the profile, the vault client
   remote/      phone remote: messages, connection, the laptop's end, the

@@ -12,7 +12,8 @@ type Settings = import('../src/core/settings').Settings;
 // it is put on a side on purpose.
 const PERSONAL = [
   'ftp', 'hrMax', 'riderWeight', 'bikeWeight', 'wheelCircumference', 'smoothPowerSeconds',
-  'showMiniMap', 'miniMapFollow', 'showSidebar', 'routeSmoothing', 'powerZoneBounds', 'hrZoneBounds',
+  'showMiniMap', 'miniMapFollow', 'showSidebar', 'routeSmoothing', 'powerZoneBounds', 'hrZoneBounds', 'weeklyGoalMinutes',
+  'ftpHistory', 'weightHistory',
   'virtualShifting', 'chainringTeeth', 'sprocketTeeth',
 ];
 const DEVICE = ['miniMapPosition', 'useMockDevices', 'autoConnectBle', 'debugMode', 'showRouteScene', 'librarySection', 'libraryFilters', 'stravaAutoUpload', 'theme'];
@@ -39,15 +40,15 @@ const store = await openLibraryStore(factory);
 await store.save({ sha256: 'gpx', name: 'huge.gpx', bytes: big, route: { name: 'Huge', distance: 100_000, ascent: 900, start: [1, 2], profile: [[0, 1]] } });
 await store.setDone('catalog:workout:a', true);
 await store.follow('plan:Gravel');
-await store.logRide({ startedAt: 5, duration: 3600, distance: 30_000, avgPower: 200, normalisedPower: 210, tss: 60, ascent: 0 });
+await store.logRide({ startedAt: 5, duration: 3600, distance: 30_000, avgPower: 200, normalisedPower: 210, tss: 60, ascent: 0, best5: 280, best20: 240 });
 
 const MY_POWER = [0.55, 0.78, 0.90, 1.05, 1.20, 1.50];
 const mine = {
-  ...defaults, ftp: 280, riderWeight: 70, debugMode: true, miniMapPosition: { left: 5, top: 6 }, powerZoneBounds: MY_POWER,
+  ...defaults, ftpHistory: [{ day: '2026-03-01', value: 250 }, { day: '2026-05-01', value: 280 }], ftp: 280, riderWeight: 70, debugMode: true, miniMapPosition: { left: 5, top: 6 }, powerZoneBounds: MY_POWER,
 } as Settings;
 const profile = await buildProfile(personal, mine, 1234);
 
-const tablet = { ...defaults, ftp: 200, debugMode: false, miniMapPosition: { left: 99, top: 98 }, stravaAutoUpload: true } as Settings;
+const tablet = { ...defaults, ftp: 200, ftpHistory: [{ day: '2026-04-01', value: 200 }], weeklyGoalMinutes: 300, debugMode: false, miniMapPosition: { left: 99, top: 98 }, stravaAutoUpload: true } as Settings;
 
 // Applying replaces the database, then the settings.
 const other = new IDBFactory();
@@ -67,6 +68,13 @@ suite('applying a profile', () => {
   check('this device\'s own file is gone', ownGone);
   check('settings: personal from the backup, device kept', patched.ftp === 280 && patched.debugMode === false
     && patched.miniMapPosition?.left === 99);
+  check('best power comes back with its ride', afterApply.rides[0].best5 === 280 && afterApply.rides[0].best20 === 240);
+  check('FTP history is exactly the backup\'s, the restore not recorded', patched.ftpHistory.map((e) => `${e.day}=${e.value}`).join() === '2026-03-01=250,2026-05-01=280',
+    JSON.stringify(patched.ftpHistory));
+  check('and a goal the backup lacks is gone', patched.weeklyGoalMinutes === null);
+  const old = settingsFromBackup(tablet, { ftp: 280 });
+  check('a backup from before all this restores with no goal or history', old.ftpHistory.length === 0 && old.weightHistory.length === 0
+    && old.weeklyGoalMinutes === null);
   check('zones are applied', patched.powerZoneBounds?.join() === MY_POWER.join());
 });
 

@@ -1,3 +1,5 @@
+import { hhmmss } from '../core/format';
+import type { RouteItem, WorkoutItem } from '../library/entries';
 import { zoneForRatio } from '../core/zones';
 import type { CompactBlock } from '../catalog/types';
 
@@ -97,3 +99,7 @@ export function routeProfileSvg(profile: [number, number][], width = 120, height
   root.append(area, stroke);
   return root;
 }
+
+/** An entry's numbers in one line, as every list and detail writes them. */
+export const workoutMeta = (w: WorkoutItem) => `${hhmmss(w.duration)} · TSS ${Math.round(w.tss)} · IF ${w.if.toFixed(2)}`;
+export const routeMeta = (r: RouteItem) => `${(r.distance / 1000).toFixed(1)} km · ${Math.round(r.ascent)} m up`;

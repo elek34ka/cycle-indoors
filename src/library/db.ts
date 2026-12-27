@@ -59,6 +59,10 @@ export interface RideLogEntry {
   avgPower: number;
   normalisedPower: number;
   tss: number;
+  /** W, best 5 and 20 min average; absent on rides too short for it, without
+   *  power, or logged before it was recorded */
+  best5?: number;
+  best20?: number;
   avgHr?: number;
   /** m */
   ascent: number;

@@ -30,34 +30,45 @@ await seed.setDone('builtin:quick', true);
 
 bootApp({ catalog: new CatalogClient('', fetch), store: openLibraryStore(factory) });
 
-const lib = (sel: string) => doc.querySelector<HTMLElement>(`#library-root ${sel}`);
-const rows = () => Array.from(doc.querySelectorAll<HTMLElement>('#library-root .lib-list .lib-item'));
-doc.querySelector<HTMLButtonElement>('#tabs [data-tab="library"]')!.click();
-await settle();
-lib('.lib-sections [data-section="rides"]')!.click();
+const lib = (sel: string) => doc.querySelector<HTMLElement>(`#profile-rides ${sel}`);
+const rows = () => Array.from(doc.querySelectorAll<HTMLElement>('#profile-rides .lib-list .lib-item'));
+doc.querySelector<HTMLButtonElement>('#tabs [data-tab="profile"]')!.click();
 await settle();
 
 const listed = rows();
 const titles = listed.map((r) => r.querySelector('.lib-title')?.textContent);
-const filtersShown = lib('.lib-filters')!.childElementCount;
 listed[0].click();
 const detail = lib('.lib-detail')!.textContent ?? '';
 const strava = lib('.lib-detail .lib-ride-strava') as HTMLAnchorElement | null;
 
 suite('My rides lists the log', () => {
-  check('a My rides section', lib('.lib-sections [data-section="rides"]')?.textContent === 'My rides');
+  check('on Profile, and no longer in the Library', lib('h2')?.textContent === 'My rides'
+    && doc.querySelector('#library-root .lib-sections [data-section="rides"]') === null);
   check('newest first: 3, 2, then 1 May', listed.map((r) => r.dataset.key).join() === [may(3), may(2), may(1)].map((t) => `ride:${t}`).join(),
     listed.map((r) => r.dataset.key).join());
   check('named by workout, else route, else free ride', titles.join() === 'Hilly loop,Free ride,Quick spin', titles.join());
   check('with duration, distance, power and TSS', /1:00:00 · 30\.00 km · 200 W · TSS 64/.test(listed[0].textContent ?? ''),
     listed[0].textContent ?? '');
   check('one on Strava says so', /On Strava/.test(listed[0].textContent ?? '') && !/On Strava/.test(listed[1].textContent ?? ''));
-  check('no filters for a plain log', filtersShown === 0);
   check('details show the numbers and what was ridden', /Normalised210 W/.test(detail) && /Avg HR141 bpm/.test(detail)
     && /Climbed412 m/.test(detail) && /Route/.test(detail) && /Hilly loop/.test(detail), detail);
   check('and link to the Strava activity', strava?.getAttribute('href') === 'https://www.strava.com/activities/4242'
     && strava.getAttribute('target') === '_blank');
 });
 
-settings.patch({ librarySection: 'workouts' });
+// 22 more, older: only the latest 10 are listed until asked.
+const store = await openLibraryStore(factory);
+for (let i = 1; i <= 22; i++) await store.logRide(ride(new Date(2026, 2, i, 7).getTime()));
+doc.querySelector<HTMLButtonElement>('#tabs [data-tab="profile"]')!.click();
+await until(() => rows().length, (n) => n === 10);
+const more = lib('.rides-more') as HTMLButtonElement;
+const first = rows().length;
+more.click();
+const second = rows().length;
+more.click();
+suite('a long log is listed ten at a time', () => {
+  check('10, then 20, then all 25', first === 10 && second === 20 && rows().length === 25, `${first}, ${second}, ${rows().length}`);
+  check('and nothing more to show', more.hidden);
+});
+
 report();

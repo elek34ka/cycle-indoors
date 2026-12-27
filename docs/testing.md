@@ -131,6 +131,11 @@ real ride or a failed upload.
 - **ride-log**, **my-rides**, **ride-replay**, **ride-same-session**: the
   logged numbers, My rides, and Ride same session.
 
+- **profile-history**, **profile-progress**, **profile-view**: every date once
+  when the clocks change, totals, streak and goal, fitness and form by hand,
+  records, FTP history recorded once a day and never by a restore, and
+  Settings' reset leaving the rider's data alone.
+
 ## Strava and backup
 
 - **strava-relay**: only the app's origins, the secret added on code exchange

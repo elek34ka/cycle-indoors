@@ -29,6 +29,9 @@ export interface RideMetrics {
   avgPower: number;
   maxPower: number;
   normalisedPower: number;
+  /** highest average power over any 5 and any 20 minutes; absent on a shorter ride */
+  best5?: number;
+  best20?: number;
   intensityFactor: number;
   tss: number;
   work: number;        // kJ
@@ -68,6 +71,20 @@ export function normalisedPower(powers: number[], window = 30): number {
     quartics.push((sum / window) ** 4);
   }
   return ((quartics.reduce((s, v) => s + v, 0) / quartics.length)) ** 0.25;
+}
+
+/** The highest average over any `window` seconds in a row; undefined when
+ *  there are fewer. Like normalised power, it does not know of pauses. */
+export function bestAverage(powers: readonly number[], window: number): number | undefined {
+  if (window <= 0 || powers.length < window) return undefined;
+  let sum = 0;
+  for (let i = 0; i < window; i++) sum += powers[i];
+  let best = sum;
+  for (let i = window; i < powers.length; i++) {
+    sum += powers[i] - powers[i - window];
+    if (sum > best) best = sum;
+  }
+  return best / window;
 }
 
 /** Time in zones is measured against `zones`, the rider's own; the standard zones without them. */
@@ -129,6 +146,8 @@ export function computeMetrics(
     avgPower,
     maxPower: powers.length ? Math.max(...powers) : 0,
     normalisedPower: np,
+    best5: bestAverage(powers, 5 * 60),
+    best20: bestAverage(powers, 20 * 60),
     intensityFactor,
     tss,
     work: powers.reduce((s, v) => s + v, 0) / 1000,

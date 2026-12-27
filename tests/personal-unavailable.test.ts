@@ -46,12 +46,9 @@ const offered = doc.querySelector('#summary-overlay .summary-mark-done') !== nul
 hideSummary();
 session.reset();
 
-doc.querySelector<HTMLButtonElement>('#tabs [data-tab="library"]')!.click();
+doc.querySelector<HTMLButtonElement>('#tabs [data-tab="profile"]')!.click();
 await settle();
-doc.querySelector<HTMLButtonElement>('#library-root .lib-sections [data-section="rides"]')!.click();
-await settle();
-const ridesText = doc.querySelector('#library-root .lib-list')?.textContent ?? '';
-settings.patch({ librarySection: 'workouts' });
+const ridesText = doc.querySelector('#profile-rides .lib-list')?.textContent ?? '';
 
 suite('storage the browser will not give', () => {
   check('the file still loads', doc.querySelector('#workout-meta h3')?.textContent === 'Private');

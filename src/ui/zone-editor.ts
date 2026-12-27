@@ -177,10 +177,10 @@ export function openZoneDialog(kind: ZoneKind): void {
 }
 
 /**
- * The Training zones section of Settings: whether each zone set is the
+ * The Training zones section of Profile: whether each zone set is the
  * formula's or the rider's own, and a button that opens it in a pop-up, so the
- * tables do not take up the page. Follows every settings change, so Reset to
- * defaults or a restored backup shows at once.
+ * tables do not take up the page. Follows every settings change, so a
+ * restored backup shows at once.
  */
 export function buildZoneEditor(): HTMLElement {
   const lines = TABLES.map((spec) => {

@@ -1,5 +1,5 @@
 const { rideLogEntry, MIN_LOGGED_SECONDS } = await import('../src/ride-log/entry');
-const { computeMetrics } = await import('../src/session/metrics');
+const { bestAverage, computeMetrics } = await import('../src/session/metrics');
 const { check, report, suite } = await import('./harness');
 type Sample = import('../src/session/metrics').Sample;
 
@@ -41,6 +41,18 @@ suite('a finished ride is logged as numbers', () => {
   const json = JSON.stringify(entry);
   check('a three-hour GPS ride stays under 1 KB', json.length < 1024, `${json.length} bytes`);
   check('no samples, track or positions in it', !/samples|lat|lon|points|bytes/.test(json), json);
+});
+
+suite('best 5 and 20 min power', () => {
+  const logged = (samples: Sample[]) => rideLogEntry({ startedAt, metrics: computeMetrics(samples, 250) })!;
+  const effort = ride(3600, false).map((s) => ({ ...s, power: s.t > 1000 && s.t <= 1300 ? 320 : 150 }));
+  check('a 5 min effort inside an hour is found exactly', logged(effort).best5 === 320, String(logged(effort).best5));
+  check('and counts into the best 20', logged(effort).best20 === Math.round((300 * 320 + 900 * 150) / 1200));
+  const twelve = logged(ride(12 * 60, false));
+  check('a 12 min ride has a best 5 and no best 20', twelve.best5 === 200 && !('best20' in twelve));
+  const none = logged(ride(1800, false).map((s) => ({ ...s, power: 0 })));
+  check('a ride without power has neither', !('best5' in none) && !('best20' in none));
+  check('exactly the window counts, one second less does not', bestAverage([1, 2, 3], 3) === 2 && bestAverage([1, 2], 3) === undefined);
 });
 
 report();

@@ -4,7 +4,7 @@ import { el, qs, toast } from './dom';
 import {
   CHAINRING_TEETH, GEAR_COUNT, SPROCKET_TEETH, nearestGear, realRatio, validTeeth,
 } from '../session/gears';
-import { buildZoneEditor } from './zone-editor';
+import { buildNumberFields, type FieldSpec } from './number-fields';
 
 interface ToggleSpec { key: keyof Settings; label: string; hint: string; }
 
@@ -121,20 +121,7 @@ function buildThemeField(): HTMLElement {
   ]);
 }
 
-interface FieldSpec {
-  key: keyof Settings;
-  label: string;
-  min: number;
-  max: number;
-  step?: number;
-  suffix: string;
-}
-
 const FIELDS: FieldSpec[] = [
-  { key: 'ftp', label: 'FTP', min: 50, max: 600, suffix: 'watts — every % target is derived from this' },
-  { key: 'hrMax', label: 'Max heart rate', min: 100, max: 230, suffix: 'bpm — used for HR zones' },
-  { key: 'riderWeight', label: 'Rider weight', min: 30, max: 160, step: 0.5, suffix: 'kg' },
-  { key: 'bikeWeight', label: 'Bike weight', min: 3, max: 25, step: 0.1, suffix: 'kg' },
   { key: 'smoothPowerSeconds', label: 'Power smoothing', min: 0, max: 30, suffix: 'seconds shown on the dashboard' },
   { key: 'wheelCircumference', label: 'Wheel circumference', min: 1000, max: 2500, suffix: 'mm — for wheel-based speed sensors' },
 ];
@@ -142,38 +129,11 @@ const FIELDS: FieldSpec[] = [
 export function buildSettingsView(): void {
   const host = qs('#settings-form');
   host.append(
-    el('h2', { text: 'Rider profile' }),
-    el('p', { class: 'hint', text: 'Stored in this browser only.' }),
+    el('h2', { text: 'App settings' }),
+    el('p', { class: 'hint', text: 'Your FTP, heart rate, weights and training zones are on the Profile tab.' }),
   );
 
-  const grid = el('div', { class: 'field-grid' });
-  for (const field of FIELDS) {
-    const input = el('input', {
-      type: 'number',
-      min: String(field.min),
-      max: String(field.max),
-      step: String(field.step ?? 1),
-      value: String(settings.current[field.key]),
-    }) as HTMLInputElement;
-
-    input.addEventListener('change', () => {
-      const value = Number(input.value);
-      if (!Number.isFinite(value) || value < field.min || value > field.max) {
-        input.value = String(settings.current[field.key]);
-        toast(`${field.label} must be between ${field.min} and ${field.max}`, 'error');
-        return;
-      }
-      settings.patch({ [field.key]: value } as Partial<Settings>);
-    });
-
-    grid.append(el('div', { class: 'field' }, [
-      el('label', { text: field.label }),
-      input,
-      el('div', { class: 'suffix', text: field.suffix }),
-    ]));
-  }
-  host.append(grid);
-  host.append(buildZoneEditor());
+  host.append(buildNumberFields(FIELDS));
   host.append(buildThemeField());
 
   const toggles = el('div', { class: 'toggle-list' });
@@ -201,12 +161,6 @@ export function buildSettingsView(): void {
       on: {
         click: () => {
           settings.reset();
-          // the profile fields only: the zone editor refreshes itself on the change
-          const numbers = Array.from(grid.querySelectorAll<HTMLInputElement>('input[type="number"]'));
-          numbers.forEach((input, i) => {
-            const field = FIELDS[i];
-            if (field) input.value = String(settings.current[field.key]);
-          });
           const checks = Array.from(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
           checks.forEach((input, i) => {
             const toggle = TOGGLES[i];

@@ -102,7 +102,7 @@ suite('boot never waits on the catalog', () => {
   check('nothing is fetched at boot', net.calls.length === 0, net.calls.join(', '));
   check('the ride screen has the first built-in workout', workoutTitle() === 'Quick test', workoutTitle());
   const order = Array.from(doc.querySelectorAll('#tabs button')).map((b) => b.textContent).join(', ');
-  check('a Library tab between Ride and Devices', order === 'Ride, Library, Devices, Settings', order);
+  check('a Library tab after Ride', order === 'Ride, Library, Profile, Devices, Settings', order);
 });
 
 doc.querySelector<HTMLButtonElement>('#browse-library')!.click();

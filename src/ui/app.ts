@@ -2,17 +2,20 @@ import type { RendererLoader } from '../scene/render/types';
 import { hub } from '../devices/hub';
 import { registerMockDevices, mock } from '../devices/setup';
 import { applyRememberedUse, restorePairedDevices } from '../devices/ble/pair';
-import { settings } from '../core/settings';
+import { seedHistory, settings } from '../core/settings';
 import { keepScreenAwake } from '../core/wake-lock';
 import { startTheme } from '../core/theme';
 import { session } from '../session/session';
 import { CatalogClient } from '../catalog/client';
 import { openLibraryStore, type LibraryStore } from '../library/db';
 import { PersonalLibrary } from '../library/personal';
+import { LibrarySource } from '../library/source';
+import { dayOf } from '../profile/days';
 import { REMOTE_URL } from '../remote/config';
 import { RemoteHost } from '../remote/host';
 import { DevicesView } from './devices-view';
 import { LibraryView } from './library-view';
+import { ProfileView } from './profile-view';
 import { RideView } from './ride-view';
 import { RouteSmootherView } from './route-smoother-view';
 import { PowerCompareView } from './power-compare-view';
@@ -23,7 +26,7 @@ import { browserBackup, type Backup } from '../backup/backup';
 import { showSummary } from './summary';
 import { qs, toast } from './dom';
 
-type TabName = 'ride' | 'library' | 'devices' | 'settings';
+type TabName = 'ride' | 'library' | 'profile' | 'devices' | 'settings';
 
 export interface BootOptions {
   /** the published catalog; tests pass one with a stand-in fetch */
@@ -41,6 +44,8 @@ export interface BootOptions {
 export function bootApp(options: BootOptions = {}): void {
   // before any view is built, so every canvas paints in the right theme from its first frame
   startTheme(document, settings, typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : undefined);
+  const seeds = seedHistory(settings.current, dayOf(Date.now()));
+  if (Object.keys(seeds).length > 0) settings.patch(seeds);
   // Opens in the background: nothing at boot waits for IndexedDB.
   const personal = new PersonalLibrary(options.store ?? openLibraryStore());
   const rideView = new RideView((snapshot) => showSummary(snapshot, personal), personal, options.remote ?? browserRemote());
@@ -64,14 +69,18 @@ export function bootApp(options: BootOptions = {}): void {
     // A hidden ride screen keeps riding but draws nothing: no graphs, no map frames.
     rideView.setActive(name === 'ride');
     if (name === 'library') library.open();
+    if (name === 'profile') profile.open();
   };
-  // The catalog is fetched when the Library opens, never here: boot must not
+  // The catalog is fetched when the Library or Profile opens, never here: boot must not
   // wait on the network.
-  const library = new LibraryView(qs('#library-root'), {
+  const source = new LibrarySource({
     loadBuiltin: (id) => rideView.loadBuiltin(id),
     loadFile: (file, origin, entry) => rideView.loadFromSource(file, origin, entry),
     showRide: () => show('ride'),
-  }, options.catalog, personal, options.sceneRenderer);
+  }, options.catalog, personal);
+  source.on('error', (message) => toast(message, 'error'));
+  const library = new LibraryView(qs('#library-root'), source, () => show('ride'), options.sceneRenderer);
+  const profile = new ProfileView(qs('#profile-root'), source);
   tabs.addEventListener('click', (e) => {
     const button = (e.target as HTMLElement).closest('button');
     if (button?.dataset.tab) show(button.dataset.tab as TabName);

@@ -193,6 +193,17 @@ pair precisely so the drawing code and the hit test cannot drift apart.
 - **Settings are personal or device-only** (`DEVICE_SETTINGS` in
   `settings.ts`). `tests/backup-profile.test.ts` lists every key, so a new
   setting fails the suite until it is put on one side on purpose.
+- **Rider data is edited on Profile and survives Settings' reset**
+  (`RIDER_SETTINGS` in `settings.ts`). A new setting shown on Profile goes in
+  that list too, or Reset to defaults wipes a value that is not on its page.
+- **Step days with `addDays`** (`src/profile/days.ts`), never by adding
+  86,400,000 ms: when the clocks change that repeats a date or skips one.
+- **FTP and weight history is recorded by Profile's fields** (`save` in
+  `rider-data.ts`), not by `settings.patch`: a restored backup patches FTP too
+  and is no change. New code that changes FTP must record it itself.
+- **Catalog state, entries and loading live in `LibrarySource`**
+  (`src/library/source.ts`), one instance shared by the Library and Profile.
+  Never load a file from a view: its one guard is what stops two loads at once.
 - **The recovery key's check symbols are a weighted sum mod 1021, not a
   hash.** That guarantees every single-symbol typo and every swap of
   neighbours is caught; a 10-bit hash let about one in a thousand through.
