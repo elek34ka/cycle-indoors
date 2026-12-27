@@ -183,6 +183,7 @@ const both = fakeMeter('both', {
     return undefined;
   },
 });
+both.meter.zeroTimeoutMs = 400; // a little longer than the session's own 300
 hub.register(both.meter);
 await both.meter.connect();
 await until(() => both.meter.crank?.lengthMm, (v) => v !== undefined);

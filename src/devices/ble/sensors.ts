@@ -55,6 +55,8 @@ export class BlePowerMeter extends BleDevice {
   private crankReading = false;
   /** how long a crank length exchange may take; tests shorten it */
   crankTimeoutMs = CRANK_TIMEOUT_MS;
+  /** how long a zero may take; the control point's own long wait unless a test shortens it */
+  zeroTimeoutMs: number | undefined;
 
   private readonly crankApi: PowerMeterCrank = (() => {
     const meter = this;
@@ -79,7 +81,7 @@ export class BlePowerMeter extends BleDevice {
       const point = this.controlPoint;
       if (!point) throw new Error(`${this.label} has no control point`);
       const enhanced = this.features?.enhancedOffsetCompensation === true;
-      const response = await point.request(encodeOffsetCompensation(enhanced));
+      const response = await point.request(encodeOffsetCompensation(enhanced), this.zeroTimeoutMs);
       if (!response) throw new Error(NO_ANSWER);
       if (!response.ok) throw new Error(failureReason(response));
       return { offset: offsetOf(response) };

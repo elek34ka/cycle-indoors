@@ -1,6 +1,19 @@
 # Testing
 
-`npm test` bundles each `tests/*.test.ts` with esbuild and runs it in Node.
+`npm test` bundles each `tests/*.test.ts` with esbuild and runs every file in
+its own Node process, several at a time. It prints a line per file with its
+checks and time, and the full output of a file that fails.
+
+```sh
+npm test                  # everything, about 10 s
+npm test -- ride-log ble  # only files whose name contains one of these
+npm test -- --verbose     # every check
+```
+
+A file that takes more than a few seconds is usually waiting on something: use
+`until` from `harness.ts` rather than a fixed sleep, and shorten a device's
+timeout rather than waiting it out. Real waits belong only where the time is
+what is being tested, such as the 500 ms between trainer commands.
 
 The suite is kept to what guards real riders: the trainer protocol, the files
 that leave the app (FIT, GPX, Strava uploads, backups, the catalog), stored

@@ -2,7 +2,7 @@ import { setupDom } from './dom-setup';
 const dom = setupDom();
 dom.window.localStorage.setItem('cycle-indoors.settings.v1', JSON.stringify({ ftp: 220, useMockDevices: true }));
 
-const { check, report, suite } = await import('./harness');
+const { check, report, suite, until } = await import('./harness');
 const { bootApp } = await import('../src/ui/app');
 const { mock } = await import('../src/devices/setup');
 const { session } = await import('../src/session/session');
@@ -17,7 +17,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = () => wait(650);
 
 bootApp();
-await wait(1800);
+await until(() => session.snapshot.live, (live) => live.power !== undefined && live.heartRate !== undefined, 8000);
 
 const tileByLabel = (label: string) => Array.from(doc.querySelectorAll<HTMLElement>('#metrics .tile'))
   .find((t) => t.querySelector('.tile-label')?.textContent === label);

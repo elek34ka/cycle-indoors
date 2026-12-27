@@ -8,7 +8,7 @@ const consoleErrors: string[] = [];
 const realError = console.error;
 console.error = (...args: unknown[]) => { consoleErrors.push(args.map(String).join(' ')); };
 
-const { check, near, report, suite } = await import('./harness');
+const { check, near, report, suite, until } = await import('./harness');
 const { bootApp } = await import('../src/ui/app');
 const { hub } = await import('../src/devices/hub');
 const { mock } = await import('../src/devices/setup');
@@ -91,10 +91,12 @@ suite('boot', () => {
   check('the workout graph has a canvas', doc.querySelector('#profile') !== null);
 });
 
-await wait(1800);
+// The simulated rider takes a moment to connect and report.
+await until(() => session.snapshot.live, (live) => live.power !== undefined && live.heartRate !== undefined, 8000);
 
 session.start();
-await wait(2600);
+await until(() => session.snapshot, (s) => s.elapsed > 2 && s.samples.length >= 2, 8000);
+await wait(100); // a frame or two, so the screen shows it
 
 suite('riding', () => {
   const s = session.snapshot;
@@ -162,8 +164,9 @@ suite('a loaded route drives the ride', () => {
 
 const workoutDuration = session.snapshot.workout!.duration;
 const lapsBeforeEnd = session.snapshot.laps.length;
-session.seek(workoutDuration - 1.5 - session.snapshot.elapsed);
-await wait(2600);
+session.seek(workoutDuration - 0.5 - session.snapshot.elapsed);
+await until(() => session.snapshot.samples.some((x) => x.t > workoutDuration) && mock.rig.mode === 'sim', (on) => on, 8000);
+await wait(100);
 const overrun = session.snapshot;
 const overrunRigMode = mock.rig.mode;
 

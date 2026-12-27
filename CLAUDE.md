@@ -11,7 +11,8 @@ for the things the code and the README do not say.
 
 ```sh
 npm run dev      # http://127.0.0.1:5173 — run it in your own terminal, Ctrl+C stops it
-npm test         # ~1000 checks in ~45 s, no browser needed; must be green before any deploy
+npm test         # ~1600 checks in ~10 s, no browser needed; must be green before any deploy
+npm test -- ble  # only the files whose name contains `ble`; --verbose lists every check
 npm run build    # tsc --noEmit + vite build into dist/
 npm run catalog:build             # content/ → .catalog/, no upload
 npm run catalog:sync -- --dry-run # what a publish to R2 would do; real sync drops the flag
@@ -72,9 +73,13 @@ verify:
 - The Strava relay (`relay/src/index.ts`) and client (`src/activity/strava.ts`)
   are tested against stand-in `fetch`es; Strava itself is never called. The
   real flow has been checked by hand only up to the relay's code exchange.
-- Every test file runs in one Node process, so globals leak between them:
-  `dom-setup.ts` installs jsdom's `Blob`, which Node's `FormData` rejects. The
-  Strava tests put Node's `Blob` back.
+- Every test file runs in its own Node process, several at once, so no globals
+  leak between files. Within one file, `dom-setup.ts` installs jsdom's `Blob`,
+  which Node's `FormData` rejects; the Strava tests put Node's `Blob` back.
+- Never let a test wait out a real timeout: a silent meter needs its
+  `crankTimeoutMs` / `zeroTimeoutMs` shortened (two forgotten ones cost 90 s a
+  run). Wait with `until`, not a fixed sleep, unless the time itself is what
+  is being tested.
 - FIT encoding and decoding are validated against Garmin's own `@garmin/fitsdk`,
   which independently confirms field numbers, scaling and CRC. Keep doing that
   for any new FIT field — it is the only thing standing between a plausible

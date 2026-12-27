@@ -298,6 +298,8 @@ good.bt.service(SERVICE.cyclingPower).characteristics.get(good.control().uuid)!.
   (written) => dv(0x20, written[0], 0x01, ...i16(goodOffset));
 const wrong = fakeMeter('wrong', { features: 1 << 19, reply: (w) => dv(0x20, w[0], 0x04, 0x01) });
 const mute = fakeMeter('mute', { features: 1 << 9, reply: () => undefined });
+// Longer than the session waits, as on the bike, so a late answer still reaches the session.
+mute.meter.zeroTimeoutMs = ZERO_TIMEOUT + 150;
 for (const m of [good, wrong, mute]) { hub.register(m.meter); await m.meter.connect(); }
 
 const session = new Session(hub, undefined, undefined, memoryStub, ZERO_TIMEOUT);
